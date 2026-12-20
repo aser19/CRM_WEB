@@ -66,14 +66,12 @@ public class FileStorageService : IFileStorageService
                 Directory.CreateDirectory(directoryPath);
             }
 
-            // Egyedi fájlnév generálása (timestamp + eredeti név)
             var timestamp = DateTime.Now.ToString("yyyyMMdd_HHmmss");
             var safeFileName = MakeSafeFileName(Path.GetFileNameWithoutExtension(fileName));
-            var uniqueFileName = $"{timestamp}_{safeFileName}{extension}";
+            var uniqueFileName = $"{timestamp}_{Guid.NewGuid():N}_{safeFileName}{extension}";
             var fullPath = Path.Combine(directoryPath, uniqueFileName);
 
-            // Fájl mentése
-            using (var fileStreamOut = new FileStream(fullPath, FileMode.Create))
+            using (var fileStreamOut = new FileStream(fullPath, FileMode.CreateNew))
             {
                 memoryStream.Position = 0;
                 await memoryStream.CopyToAsync(fileStreamOut);
@@ -203,14 +201,12 @@ public class FileStorageService : IFileStorageService
                 Directory.CreateDirectory(directoryPath);
             }
 
-            // Egyedi fájlnév generálása (timestamp + eredeti név)
             var timestamp = DateTime.Now.ToString("yyyyMMdd_HHmmss");
             var safeFileName = MakeSafeFileName(Path.GetFileNameWithoutExtension(fileName));
-            var uniqueFileName = $"{timestamp}_{safeFileName}{extension}";
+            var uniqueFileName = $"{timestamp}_{Guid.NewGuid():N}_{safeFileName}{extension}";
             var fullPath = Path.Combine(directoryPath, uniqueFileName);
 
-            // Fájl mentése
-            using (var fileStreamOut = new FileStream(fullPath, FileMode.Create))
+            using (var fileStreamOut = new FileStream(fullPath, FileMode.CreateNew))
             {
                 memoryStream.Position = 0;
                 await memoryStream.CopyToAsync(fileStreamOut);

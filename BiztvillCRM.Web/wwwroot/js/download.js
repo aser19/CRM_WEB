@@ -14,7 +14,6 @@ window.downloadFileFromStream = async (fileName, contentStreamReference) => {
 
         const mimeTypes = {
             '.pdf': 'application/pdf',
-            '.docx': 'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
             '.xlsx': 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'
         };
 
@@ -59,7 +58,6 @@ window.downloadFileFromBytes = (fileName, mimeType, bytes) => {
 window.downloadFile = (fileName, base64Content) => {
     const mimeTypes = {
         '.pdf': 'application/pdf',
-        '.docx': 'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
         '.xlsx': 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'
     };
 

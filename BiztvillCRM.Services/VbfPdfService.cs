@@ -8,7 +8,7 @@ namespace BiztvillCRM.Services;
 
 /// <summary>
 /// Az Időszakos VBF ("Használatbavételt megelőző") fő jegyzőkönyv PDF generálása.
-/// A "VBF_KIF_MINTA.docx" Word sablon oldalstruktúráját és tartalmát követi:
+/// A nyomtatott VBF jegyzőkönyv oldalstruktúráját és tartalmát követi:
 /// címlap, minősítő irat (1-3. oldal), minősítési alapadatok + jogszabályok/szabványok,
 /// vizsgálati eredmények összefoglalása (1/2, 2/2), OTSZ és VMBSZ ellenőrzések,
 /// a védelmek ellenőrzése, áramkörök leírása helyiségenként, útmutató a megrendelőnek.
@@ -59,6 +59,11 @@ public class VbfPdfService : IVbfPdfService
         var jkvSzam = !string.IsNullOrEmpty(adatok.JegyzokonyvSzam) ? adatok.JegyzokonyvSzam : $"VBF-{meresId:D6}/{DateTime.Now:yyyy}";
         var vizsgalatHelye = !string.IsNullOrEmpty(adatok.VizsgalatHelye) ? adatok.VizsgalatHelye : meres?.Telephely?.Cim ?? "";
         var meresIdeje = meres?.Datum ?? DateTime.Today;
+        var jelentesTipusa = !string.IsNullOrWhiteSpace(adatok.AvkJelentesTipusa)
+            ? adatok.AvkJelentesTipusa
+            : ((meres?.MeresTipus?.Nev ?? "").Contains("időszakos", StringComparison.OrdinalIgnoreCase)
+                ? "Időszakos felülvizsgálat"
+                : "Használatba vételt megelőző felülvizsgálat");
 
         return Document.Create(container =>
         {
@@ -68,7 +73,7 @@ public class VbfPdfService : IVbfPdfService
                 page.Size(PageSizes.A4);
                 page.Margin(1.2f, Unit.Centimetre);
                 page.DefaultTextStyle(x => x.FontSize(9).FontFamily("Arial"));
-                page.Content().Element(c => Cimlap(c, cegNev, cegCim, jkvSzam, adatok, vizsgalatHelye, meresIdeje));
+                page.Content().Element(c => Cimlap(c, cegNev, cegCim, jkvSzam, adatok, vizsgalatHelye, meresIdeje, jelentesTipusa));
             });
 
             // 2. oldal – Minősítő irat 1/2
@@ -78,7 +83,7 @@ public class VbfPdfService : IVbfPdfService
                 page.Margin(1.5f, Unit.Centimetre);
                 page.DefaultTextStyle(x => x.FontSize(9).FontFamily("Arial"));
                 page.Header().Element(c => Fejlec(c, jkvSzam));
-                page.Content().Border(1).Padding(10).Element(c => MinositoIrat1(c, adatok));
+                page.Content().Border(1).Padding(10).Element(c => MinositoIrat1(c, adatok, meres?.Eredmeny));
                 page.Footer().Element(c => Lablec(c, jkvSzam));
             });
 
@@ -223,7 +228,7 @@ public class VbfPdfService : IVbfPdfService
     // segítő / ellenőr adatai, fix tartalomjegyzék, és alul kelt + aláírás/bélyegző sor.
     // ============================================================
 
-    private void Cimlap(IContainer container, string cegNev, string cegCim, string jkvSzam, JegyzokonyvAdatok a, string vizsgalatHelye, DateTime meresIdeje)
+    private void Cimlap(IContainer container, string cegNev, string cegCim, string jkvSzam, JegyzokonyvAdatok a, string vizsgalatHelye, DateTime meresIdeje, string jelentesTipusa)
     {
         container.Border(1).Padding(10).Column(col =>
         {
@@ -250,6 +255,7 @@ public class VbfPdfService : IVbfPdfService
                 Sor("A vizsgálat időpontja:", meresIdeje.ToString("yyyy.MM.dd"));
                 Sor("A vizsgálat száma:", jkvSzam);
                 Sor("A vizsgálat tárgya:", a.VizsgalatTargya);
+                Sor("Jelentés típusa:", jelentesTipusa);
                 Sor("A vizsgált berendezés:", a.VizsgaltBerendezes);
                 Sor("A vizsgálatot végző vállalkozás neve:", cegNev);
                 Sor("A vizsgálatot végző vállalkozás címe:", cegCim);
@@ -349,7 +355,7 @@ public class VbfPdfService : IVbfPdfService
     // 2. OLDAL – MINŐSÍTŐ IRAT 1/2
     // ============================================================
 
-    private void MinositoIrat1(IContainer container, JegyzokonyvAdatok a)
+    private void MinositoIrat1(IContainer container, JegyzokonyvAdatok a, string? meresEredmeny)
     {
         container.Column(col =>
         {
@@ -362,7 +368,12 @@ public class VbfPdfService : IVbfPdfService
             col.Item().PaddingTop(10).Text("A vizsgálat során megállapításra került:").SemiBold();
 
             col.Item().PaddingTop(6).Text("A) A vizsgált berendezés általánosan:").SemiBold();
-            col.Item().PaddingTop(2).Element(c => CheckboxPar(c, "MEGFELELT", "NEM FELELT MEG", a.Eredmeny));
+            var eredmeny = string.Equals(a.VegsoMinosites, "NEM FELELT MEG", StringComparison.OrdinalIgnoreCase) ||
+                           string.Equals(a.Eredmeny, "NEM FELELT MEG", StringComparison.OrdinalIgnoreCase) ||
+                           string.Equals(meresEredmeny, "NEM FELELT MEG", StringComparison.OrdinalIgnoreCase)
+                ? "NEM FELELT MEG"
+                : a.Eredmeny;
+            col.Item().PaddingTop(2).Element(c => CheckboxPar(c, "MEGFELELT", "NEM FELELT MEG", eredmeny));
 
             col.Item().PaddingTop(10).Text("B) Közvetlen élet-, illetve tűzveszélyt okozó hiba:").SemiBold();
             col.Item().PaddingTop(2).Text(string.IsNullOrWhiteSpace(a.HibakB) ? " " : a.HibakB);
@@ -637,7 +648,7 @@ public class VbfPdfService : IVbfPdfService
             {
                 row.AutoItem().Text("Jelmagyarázat:").SemiBold();
                 row.RelativeItem().PaddingLeft(8).Text("MF: Megfelelő");
-                row.RelativeItem().Text("NEM: Nem felel meg");
+                row.RelativeItem().Text("NMF: Nem felel meg");
                 row.RelativeItem().Text("NA: A vizsgálat nem alkalmazható");
             });
 
@@ -660,7 +671,18 @@ public class VbfPdfService : IVbfPdfService
                 foreach (var sor in sorok)
                 {
                     table.Cell().Border(1).Padding(3).Text(sor.Cimke);
-                    table.Cell().Border(1).Padding(3).AlignCenter().Text(sor.Minosites);
+                    var minositesCella = table.Cell().Border(1);
+                    switch (sor.Minosites?.Trim().ToUpperInvariant())
+                    {
+                        case "MF":
+                            minositesCella = minositesCella.Background(Colors.Green.Lighten4);
+                            break;
+                        case "NMF":
+                        case "NEM":
+                            minositesCella = minositesCella.Background(Colors.Red.Lighten4);
+                            break;
+                    }
+                    minositesCella.Padding(3).AlignCenter().Text(sor.Minosites ?? "");
                     table.Cell().Border(1).Padding(3).Text(sor.Megjegyzes);
                 }
             });

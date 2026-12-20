@@ -10,7 +10,6 @@
 @inject ISnackbar Snackbar
 @inject NavigationManager Navigation
 @inject IJSRuntime JS
-@inject IJegyzokonyvWordService WordService
 @inject IAvkPdfService AvkPdfService
 @inject IJegyzokonyvOcrService OcrService
 
@@ -202,6 +201,7 @@ else
                         _foMeres.JegyzokonyvAdatokJson, opts);
                     if (foAdatok != null)
                     {
+                        MellekletKozosAdatok.HianyzoAdatokAtvetele(_adatok, foAdatok);
                         if (string.IsNullOrEmpty(_adatok.FelulvizsgaloNev))        _adatok.FelulvizsgaloNev = foAdatok.FelulvizsgaloNev;
                         if (string.IsNullOrEmpty(_adatok.FelulvizsgaloBizonyitvany)) _adatok.FelulvizsgaloBizonyitvany = foAdatok.FelulvizsgaloBizonyitvany;
                         if (string.IsNullOrEmpty(_adatok.FelulvizsgaloKepzes))     _adatok.FelulvizsgaloKepzes = foAdatok.FelulvizsgaloKepzes;

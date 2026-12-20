@@ -7,8 +7,8 @@ using QuestPDF.Infrastructure;
 namespace BiztvillCRM.Services;
 
 /// <summary>
-/// Az "Egy mérés" jegyzőkönyv PDF generálása. A meglévő Word export (JegyzokonyvWordService) mellett
-/// egy alternatív, közvetlenül letölthető PDF-et állít elő, amely a "VILLAMOS BIZTONSÁGI FELÜLVIZSGÁLAT /
+/// Az "Egy mérés" jegyzőkönyv PDF generálása. Közvetlenül letölthető PDF-et állít elő,
+/// amely a "VILLAMOS BIZTONSÁGI FELÜLVIZSGÁLAT /
 /// VILLAMOS BERENDEZÉS ELSŐ ELLENŐRZÉSÉNEK JELENTÉSE – MSZ HD 60364-6:2017" mintát követi.
 /// </summary>
 public class EgyMeresPdfService : IEgyMeresPdfService
@@ -41,6 +41,8 @@ public class EgyMeresPdfService : IEgyMeresPdfService
         }
 
         adatok ??= new JegyzokonyvAdatok();
+        if (adatok.AiMeresiAdatokEllenorzeseSzukseges)
+            throw new InvalidOperationException("Az AI-ból származó mérési adatok ellenőrzése szükséges PDF-készítés előtt.");
 
         var cegNev = adatok.CegNev;
         var cegCim = adatok.CegCim;
@@ -323,6 +325,7 @@ public class EgyMeresPdfService : IEgyMeresPdfService
             var minosites = meresiPontok.Any(p => !p.UzemenKivul
                                                     && !string.Equals(p.Minosites, "MEGFELELT", StringComparison.OrdinalIgnoreCase)
                                                     && !string.Equals(p.Minosites, "MEGFELEL", StringComparison.OrdinalIgnoreCase))
+                || avkSorok.Any(a => a.Eredmeny == "NMF" || !a.MukodesProba || !a.Szemrevetelez)
                 ? "NEM FELELT MEG"
                 : "MEGFELELT";
             if (adatok.EgyMeresHibaBefolyasoljaMinositest && !string.IsNullOrWhiteSpace(adatok.EgyMeresHibakMegjegyzes))
@@ -514,8 +517,8 @@ public class EgyMeresPdfService : IEgyMeresPdfService
                     SorCella(table, s.IDn, hatterSzin);
                     SorCella(table, s.Un, hatterSzin);
                     SorCella(table, s.Polusszam, hatterSzin);
-                    SorCella(table, s.IDnMertWord, hatterSzin);
-                    SorCella(table, s.T1xWord, hatterSzin);
+                    SorCella(table, s.IDnMertPdf, hatterSzin);
+                    SorCella(table, s.T1xPdf, hatterSzin);
                     SorCella(table, s.MukodesProba ? "✓" : "✗", hatterSzin);
                     SorCella(table, s.Szemrevetelez ? "✓" : "✗", hatterSzin);
                     table.Cell().Background(hatterSzin).BorderBottom(1).BorderColor(Colors.Grey.Lighten1).Padding(3)

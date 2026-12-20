@@ -1,0 +1,290 @@
+@page "/szigeteles-szerkeszto/{MellekletId:int}"
+@page "/szigeteles-szerkeszto/meres/{MeresId:int}"
+@rendermode InteractiveServer
+@using BiztvillCRM.Shared.Models
+@using BiztvillCRM.Services.Interfaces
+@using BiztvillCRM.Services
+@inject IMellekletJegyzokonyvService MellekletService
+@inject IMeresService MeresService
+@inject IMeresTipusService MeresTipusService
+@inject ISnackbar Snackbar
+@inject NavigationManager Navigation
+@inject IJSRuntime JS
+@inject ISzigetelesPdfService SzigetelesPdfService
+
+<PageTitle>Szigetelési Ellenállás Mérési Jegyzőkönyv</PageTitle>
+
+@if (_betoltes)
+{
+    <MudProgressCircular Indeterminate="true" Class="mt-8" />
+}
+else if (MeresId == 0 && _melleklet == null)
+{
+    <MudAlert Severity="Severity.Error">A melléklet nem található.</MudAlert>
+}
+else if (MeresId > 0 && _onalloMeres == null)
+{
+    <MudAlert Severity="Severity.Error">A mérés nem található.</MudAlert>
+}
+else if (_beagyazottMelleklet)
+{
+    <MudAlert Severity="Severity.Error">A melléklet további mellékletet tartalmaz. Az adatok megőrzése érdekében a kapcsolatot előbb rendezni kell.</MudAlert>
+}
+else
+{
+    <MudText Typo="Typo.h5" Class="mb-4">
+        <MudIcon Icon="@Icons.Material.Filled.ElectricalServices" Class="mr-2" />
+        Villamos berendezés szigetelési ellenállás mérési jegyzőkönyv —
+        @if (_onalloMod)
+        {
+            <MudChip T="string" Color="Color.Info" Size="Size.Small" Class="ml-1">Önálló szigetelésmérés</MudChip>
+        }
+        else
+        {
+            <MudChip T="string" Color="Color.Secondary" Size="Size.Small" Class="ml-1">
+                @(_melleklet?.Szam ?? "Melléklet")
+            </MudChip>
+        }
+    </MudText>
+
+    @* === FEJLÉC ADATOK === *@
+    <MudPaper Class="pa-4 mb-4" Elevation="1">
+        <MudText Typo="Typo.subtitle1" Class="mb-3">
+            @if (_onalloMod)
+            {
+                <MudIcon Icon="@Icons.Material.Filled.Edit" Size="Size.Small" Class="mr-1" />
+                <span>Vizsgálat adatai</span>
+            }
+            else
+            {
+                <MudIcon Icon="@Icons.Material.Filled.Lock" Size="Size.Small" Class="mr-1" />
+                <span>Főjegyzőkönyv adatai (csak olvasható)</span>
+            }
+        </MudText>
+
+        <MudGrid>
+            <MudItem xs="12" md="6">
+                <MudTextField Value="@_adatok.Munkaszam"
+                              Label="Munkaszám"
+                              ReadOnly="true" />
+            </MudItem>
+            <MudItem xs="12" md="6">
+                <MudTextField Value="@_adatok.AvkJelentesTipusa"
+                              Label="A jelentés típusa"
+                              ReadOnly="true" />
+            </MudItem>
+            <MudItem xs="12" md="6">
+                <MudTextField Value="@_adatok.VizsgalatHelye"
+                              ValueChanged="@((string v) => _adatok.VizsgalatHelye = v)"
+                              Label="Mérés helye"
+                              ReadOnly="@(!_onalloMod)" />
+            </MudItem>
+            <MudItem xs="12" md="6">
+                <MudTextField Value="@_adatok.VizsgaltBerendezes"
+                              ValueChanged="@((string v) => _adatok.VizsgaltBerendezes = v)"
+                              Label="A vizsgált berendezés megnevezése" />
+            </MudItem>
+            <MudItem xs="12" md="6">
+                <MudTextField Value="@_adatok.VizsgalatIdotartama"
+                              ValueChanged="@((string v) => _adatok.VizsgalatIdotartama = v)"
+                              Label="Mérés időtartama" />
+            </MudItem>
+            <MudItem xs="12" md="6">
+                <MudTextField Value="@_adatok.FelulvizsgaloNev"
+                              ValueChanged="@((string v) => _adatok.FelulvizsgaloNev = v)"
+                              Label="Mérést végezte"
+                              ReadOnly="@(!_onalloMod)" />
+            </MudItem>
+        </MudGrid>
+    </MudPaper>
+
+    @* === SZIGETELÉSI MÉRÉSI TÁBLÁZAT === *@
+    <MudPaper Class="pa-4">
+        <SzigetelesiMeresiTabla @key="_sziTablaKey" @bind-Sorok="_adatok.SziSorok" />
+
+        <MudDivider Class="my-4" />
+
+        <MudStack Row="true" Justify="Justify.FlexEnd" Spacing="2">
+            <MudButton Variant="Variant.Outlined"
+                       StartIcon="@Icons.Material.Filled.ArrowBack"
+                       OnClick="Vissza">Vissza</MudButton>
+            <MudButton Variant="Variant.Filled"
+                       Color="Color.Primary"
+                       StartIcon="@Icons.Material.Filled.Download"
+                       OnClick="MentesEsBezarAsync"
+                       Disabled="_feldolgozas">
+                @(_feldolgozas ? "Generálás..." : "Mentés és letöltés (PDF)")
+            </MudButton>
+        </MudStack>
+    </MudPaper>
+}
+
+@code {
+    [Parameter] public int MellekletId { get; set; }
+    [Parameter] public int MeresId { get; set; }
+
+    private MellekletJegyzokonyv? _melleklet;
+    private Meres? _onalloMeres;
+    private JegyzokonyvAdatok _adatok = new();
+    private bool _betoltes = true;
+    private bool _feldolgozas;
+    private bool _onalloMod;
+    private bool _beagyazottMelleklet;
+    private Meres? _foMeres;
+    private int _sziTablaKey = 0;
+
+    protected override async Task OnInitializedAsync()
+    {
+        if (MeresId > 0)
+        {
+            // === ÖNÁLLÓ SZIGETELÉSMÉRÉS MÓD (MeresId alapján) ===
+            _onalloMod = true;
+            _onalloMeres = await MeresService.GetByIdAsync(MeresId);
+
+            if (_onalloMeres != null && !string.IsNullOrEmpty(_onalloMeres.JegyzokonyvAdatokJson))
+            {
+                _adatok = System.Text.Json.JsonSerializer.Deserialize<JegyzokonyvAdatok>(
+                    _onalloMeres.JegyzokonyvAdatokJson,
+                    new System.Text.Json.JsonSerializerOptions { PropertyNameCaseInsensitive = true }
+                ) ?? new();
+            }
+        }
+        else
+        {
+            // === MELLÉKLET MÓD (MellekletId alapján) ===
+            _melleklet = await MellekletService.GetByIdAsync(MellekletId);
+
+            if (_melleklet != null)
+            {
+                _foMeres = await MeresService.GetByIdAsync(_melleklet.MeresId);
+
+                if (_melleklet.MellekletMeresId.HasValue)
+                {
+                    var beagyazott = await MellekletService.GetByMeresIdAsync(_melleklet.MellekletMeresId.Value);
+                    if (beagyazott.Count > 0)
+                    {
+                        _beagyazottMelleklet = true;
+                        _betoltes = false;
+                        return;
+                    }
+                    var sziMeres = await MeresService.GetByIdAsync(_melleklet.MellekletMeresId.Value);
+                    if (!string.IsNullOrEmpty(sziMeres?.JegyzokonyvAdatokJson))
+                    {
+                        _adatok = System.Text.Json.JsonSerializer.Deserialize<JegyzokonyvAdatok>(
+                            sziMeres.JegyzokonyvAdatokJson,
+                            new System.Text.Json.JsonSerializerOptions { PropertyNameCaseInsensitive = true }
+                        ) ?? new();
+                    }
+                }
+
+                if (_foMeres != null && !string.IsNullOrEmpty(_foMeres.JegyzokonyvAdatokJson))
+                {
+                    var opts = new System.Text.Json.JsonSerializerOptions { PropertyNameCaseInsensitive = true };
+                    var foAdatok = System.Text.Json.JsonSerializer.Deserialize<JegyzokonyvAdatok>(
+                        _foMeres.JegyzokonyvAdatokJson, opts);
+                    if (foAdatok != null)
+                    {
+                        MellekletKozosAdatok.HianyzoAdatokAtvetele(_adatok, foAdatok);
+                        if (string.IsNullOrEmpty(_adatok.FelulvizsgaloNev))          _adatok.FelulvizsgaloNev = foAdatok.FelulvizsgaloNev;
+                        if (string.IsNullOrEmpty(_adatok.FelulvizsgaloBizonyitvany)) _adatok.FelulvizsgaloBizonyitvany = foAdatok.FelulvizsgaloBizonyitvany;
+                        if (string.IsNullOrEmpty(_adatok.VizsgalatHelye))            _adatok.VizsgalatHelye = foAdatok.VizsgalatHelye;
+                        if (string.IsNullOrEmpty(_adatok.VizsgalatIdotartama))       _adatok.VizsgalatIdotartama = foAdatok.VizsgalatIdotartama;
+                        if (!_adatok.Muszerek.Any() && foAdatok.Muszerek.Any())      _adatok.Muszerek = foAdatok.Muszerek;
+
+                        // === Munkaszám / melléklet-azonosító mindig a főjegyzőkönyv tényleges
+                        //     melléklet-számával (pl. IVF-000329/2026/M1/SZI) egyezzen ===
+                        if (!string.IsNullOrWhiteSpace(_melleklet?.Szam))
+                        {
+                            _adatok.Munkaszam = _melleklet.Szam;
+                        }
+                        else if (!string.IsNullOrWhiteSpace(foAdatok.Munkaszam))
+                        {
+                            _adatok.Munkaszam = foAdatok.Munkaszam.EndsWith("-SZI", StringComparison.OrdinalIgnoreCase)
+                                ? foAdatok.Munkaszam
+                                : $"{foAdatok.Munkaszam}-SZI";
+                        }
+                    }
+                }
+
+                // === Első / Időszakos felülvizsgálat típusa a főjegyzőkönyv mérés típusából ===
+                if (_foMeres != null)
+                {
+                    var foTipus = await MeresTipusService.GetByIdAsync(_foMeres.MeresTipusId);
+                    _adatok.AvkJelentesTipusa = (foTipus?.Nev ?? "").Contains("időszakos", StringComparison.OrdinalIgnoreCase)
+                        ? "Időszakos felülvizsgálat"
+                        : "Első felülvizsgálat";
+                }
+            }
+        }
+
+        _adatok.SziSorok ??= new List<SzigetelesSor>();
+        _betoltes = false;
+    }
+
+    private async Task MentesEsBezarAsync()
+    {
+        _feldolgozas = true;
+        try
+        {
+            foreach (var sor in _adatok.SziSorok)
+                sor.Minosites = SzigetelesErtekeles.Kiertekel(sor).Minosites;
+
+            int sziMeresId;
+            if (MeresId > 0)
+            {
+                // === ÖNÁLLÓ MENTÉS ===
+                sziMeresId = MeresId;
+                await MeresService.MentesJegyzokonyvAdatokkalAsync(sziMeresId, _adatok);
+            }
+            else
+            {
+                // === MELLÉKLET MENTÉS ===
+                var melleklet = await MellekletService.GetByIdAsync(MellekletId);
+                if (melleklet == null)
+                {
+                    Snackbar.Add("Melléklet nem található!", Severity.Error);
+                    return;
+                }
+
+                if (melleklet.MellekletMeresId.HasValue)
+                {
+                    sziMeresId = melleklet.MellekletMeresId.Value;
+                    await MeresService.MentesJegyzokonyvAdatokkalAsync(sziMeresId, _adatok);
+                }
+                else
+                {
+                    sziMeresId = await MellekletService.MellekletMeresLetrehozAsync(
+                        melleklet.Id,
+                        _foMeres?.MeresTipusId ?? 0,
+                        _adatok);
+                    await MeresService.MentesJegyzokonyvAdatokkalAsync(sziMeresId, _adatok);
+                }
+
+                await MellekletService.MentAvkAdatokAsync(melleklet.Id, _adatok);
+            }
+
+            var pdfBytes = await SzigetelesPdfService.GeneralasAsync(sziMeresId, _adatok);
+            if (pdfBytes is { Length: > 0 })
+            {
+                var fajlNev = $"SZI-{sziMeresId:D6}.pdf";
+                await JS.InvokeVoidAsync("downloadFileFromBytes", fajlNev, "application/pdf", pdfBytes);
+            }
+
+            Snackbar.Add("Szigetelési jegyzőkönyv elmentve!", Severity.Success);
+            Navigation.NavigateTo("/meresek");
+        }
+        catch (Exception ex)
+        {
+            Snackbar.Add($"Hiba mentés közben: {ex.Message}", Severity.Error);
+        }
+        finally
+        {
+            _feldolgozas = false;
+        }
+    }
+
+    private void Vissza()
+    {
+        Navigation.NavigateTo("/meresek");
+    }
+}

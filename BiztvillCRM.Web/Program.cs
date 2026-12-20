@@ -14,6 +14,7 @@ using System.Text;
 using BiztvillCRM.Web.Services;
 using Microsoft.AspNetCore.Authentication.JwtBearer;
 using Microsoft.IdentityModel.Tokens;
+using System.Threading.RateLimiting;
 
 var builder = WebApplication.CreateBuilder(args);
 
@@ -22,6 +23,19 @@ builder.Services.AddMudServices();
 
 // --- MVC Controllers (mobil/API végpontokhoz) ---
 builder.Services.AddControllers();
+builder.Services.AddScoped<AiJavaslatService>();
+builder.Services.AddScoped<MeresiPontMinositesService>();
+builder.Services.AddScoped<MeresVerzioWebService>();
+builder.Services.AddScoped<MeresVerzioTarolo>();
+builder.Services.AddScoped<MeresPillanatkepOsszeallito>();
+builder.Services.AddScoped<MeresVerzioRogzito>();
+builder.Services.AddRateLimiter(options =>
+{
+    options.RejectionStatusCode = StatusCodes.Status429TooManyRequests;
+    options.AddPolicy("ai", context => RateLimitPartition.GetFixedWindowLimiter(
+        context.Connection.RemoteIpAddress?.ToString() ?? "unknown",
+        _ => new FixedWindowRateLimiterOptions { PermitLimit = 30, Window = TimeSpan.FromMinutes(1), QueueLimit = 0 }));
+});
 
 // --- Blazor ---
 builder.Services.AddRazorComponents()
@@ -82,6 +96,15 @@ builder.Services.AddAuthentication()
             IssuerSigningKey = new SymmetricSecurityKey(Encoding.UTF8.GetBytes(jwtKey)),
             ClockSkew = TimeSpan.FromMinutes(1)
         };
+        options.Events = new JwtBearerEvents
+        {
+            OnTokenValidated = context =>
+            {
+                if (context.Principal?.IsInRole(FelhasznaloSzerepkor.Ai.ToString()) == true)
+                    context.Fail("AI-fiók nem használhatja a mobil API tokent.");
+                return Task.CompletedTask;
+            }
+        };
     });
 builder.Services.AddScoped<ITokenService, TokenService>();
 
@@ -128,20 +151,6 @@ builder.Services.AddScoped<IKockazatertekelésService, KockazatertekelésService
 builder.Services.AddScoped<IZonaterkepService, ZonaterkepService>();
 
 // builder.Services.AddScoped<IJedzokonyvPdfService, JedzokonyvPdfService>();
-builder.Services.AddScoped<ISablonService>(sp =>
-{
-    var env = sp.GetRequiredService<IWebHostEnvironment>();
-    var sablonMappa = Path.Combine(env.WebRootPath, "sablonok");
-    return new SablonService(sablonMappa);
-});
-builder.Services.AddScoped<IJegyzokonyvWordService>(sp =>
-{
-    var meresService = sp.GetRequiredService<IMeresService>();
-    var tenantService = sp.GetRequiredService<ITenantService>();
-    var cegService = sp.GetRequiredService<ICegService>();
-    var sablonService = sp.GetRequiredService<ISablonService>();
-    return new JegyzokonyvWordService(meresService, tenantService, cegService, sablonService);
-}); // <-- ÚJ SZOLGÁLTATÁS
 builder.Services.AddScoped<IHvmPdfService, HvmPdfService>();
 builder.Services.AddScoped<IHordozhatoPdfService>(sp =>
 {
@@ -156,6 +165,7 @@ builder.Services.AddScoped<IVbfPdfService, VbfPdfService>();
 builder.Services.AddScoped<IVillamNemNormaPdfService, VillamNemNormaPdfService>();
 builder.Services.AddScoped<IEgyMeresPdfService, EgyMeresPdfService>();
 builder.Services.AddScoped<IAvkPdfService, AvkPdfService>();
+builder.Services.AddScoped<ISzigetelesPdfService, SzigetelesPdfService>(); // <-- SZI TÍPUS
 builder.Services.AddScoped<IKepzesTipusService, KepzesTipusService>(); // <-- ÚJ SZOLGÁLTATÁS
 builder.Services.AddScoped<ISugoService, SugoService>();
 builder.Services.AddScoped<IKepzesSzabalyService, KepzesSzabalyService>(); // <-- ÚJ SZOLGÁLTATÁS
@@ -301,6 +311,7 @@ app.UseStaticFiles();
 // --- Authentication & Authorization ---
 app.UseAuthentication();
 app.UseAuthorization();
+app.UseRateLimiter();
 
 app.UseAntiforgery();
 
@@ -343,6 +354,12 @@ app.MapPost("/account/login", async (HttpContext ctx, SignInManager<Felhasznalo>
         return Results.Redirect("/bejelentkezes?hiba=inaktiv");
     }
 
+    if (await userManager.IsInRoleAsync(user, FelhasznaloSzerepkor.Ai.ToString()))
+    {
+        logger.LogWarning("AI-fiók webes bejelentkezési kísérlete: {UsernameOrEmail}", usernameOrEmail);
+        return Results.Redirect("/bejelentkezes?hiba=hibas");
+    }
+
     var result = await signInManager.PasswordSignInAsync(user, password, rememberMe, lockoutOnFailure: false);
 
     if (result.Succeeded)
@@ -382,7 +399,8 @@ static async Task SzerepkorokLetrehozasa(RoleManager<IdentityRole> roleManager)
         FelhasznaloSzerepkor.CegAdmin.ToString(),
         FelhasznaloSzerepkor.Felhasznalo.ToString(),
         FelhasznaloSzerepkor.Megtekinto.ToString(),
-        FelhasznaloSzerepkor.Uzemelteto.ToString() // <-- ÚJ SZEREPKÖR
+        FelhasznaloSzerepkor.Uzemelteto.ToString(),
+        FelhasznaloSzerepkor.Ai.ToString()
     };
     foreach (var role in roles)
     {

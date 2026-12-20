@@ -150,15 +150,26 @@ public class TularamvedelemTipusService : ITularamvedelemTipusService
     }
 
     public async Task<string> SzamolMinositestAsync(string tipusNev, decimal mertHurokimpedancia)
+        => await SzamolMinositestAsync(tipusNev, mertHurokimpedancia, null);
+
+    public async Task<string> SzamolMinositestAsync(string tipusNev, decimal mertHurokimpedancia, string? aramkorTipus)
     {
         var tipus = await GetByNevAsync(tipusNev);
         if (tipus == null)
             return "MEGFELELT"; // Alapértelmezett, ha nincs típus megadva
 
         // Zs ≤ Zs_max → MEGFELELT
-        var zsMax = tipus.MaxHurokimpedancia;
+        var zsMax = tipus.EgyediSzorzo ? tipus.GetMaxHurokimpedancia(aramkorTipus) : tipus.MaxHurokimpedancia;
         if (zsMax <= 0) return "MEGFELELT";
 
         return mertHurokimpedancia <= zsMax ? "MEGFELELT" : "NEM FELELT MEG";
+    }
+
+    public async Task<string?> SzamolZarlatiAramMinositestAsync(string tipusNev, decimal zarlatiAram)
+    {
+        var tipus = await GetByNevAsync(tipusNev);
+        if (tipus == null) return null;
+
+        return tipus.GetZarlatiAramMinositese(zarlatiAram);
     }
 }

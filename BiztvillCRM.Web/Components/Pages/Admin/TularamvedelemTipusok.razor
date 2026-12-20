@@ -83,12 +83,38 @@ else
                     <MudSelectItem T="string" Value="@("B")">B (5×)</MudSelectItem>
                     <MudSelectItem T="string" Value="@("C")">C (10×)</MudSelectItem>
                     <MudSelectItem T="string" Value="@("D")">D (20×)</MudSelectItem>
+                    <MudSelectItem T="string" Value="@("EGYEB")">Egyéb (olvadó)</MudSelectItem>
                 </MudSelect>
+                @if (context.EgyediSzorzo)
+                {
+                    <MudStack Row="true" Spacing="1" Class="mt-1">
+                        <MudNumericField T="decimal?" @bind-Value="context.KioldasiSzorzoElosztoAramkor"
+                                         Variant="Variant.Text" Margin="Margin.Dense"
+                                         Label="Elosztó" Style="max-width: 90px;" />
+                        <MudNumericField T="decimal?" @bind-Value="context.KioldasiSzorzoVegaramkor"
+                                         Variant="Variant.Text" Margin="Margin.Dense"
+                                         Label="Végáramkör" Style="max-width: 90px;" />
+                    </MudStack>
+                }
             </MudTd>
             <MudTd DataLabel="Zs max" Style="@rowStyle">
-                <MudChip T="string" Size="Size.Small" Color="Color.Info">
-                    @($"{context.MaxHurokimpedancia:F3} Ω")
-                </MudChip>
+                @if (context.EgyediSzorzo)
+                {
+                    <MudStack Spacing="0">
+                        <MudChip T="string" Size="Size.Small" Color="Color.Info">
+                            E: @($"{context.GetMaxHurokimpedancia("Eloszto"):F3} Ω")
+                        </MudChip>
+                        <MudChip T="string" Size="Size.Small" Color="Color.Info">
+                            V: @($"{context.GetMaxHurokimpedancia("Vegaramkor"):F3} Ω")
+                        </MudChip>
+                    </MudStack>
+                }
+                else
+                {
+                    <MudChip T="string" Size="Size.Small" Color="Color.Info">
+                        @($"{context.MaxHurokimpedancia:F3} Ω")
+                    </MudChip>
+                }
             </MudTd>
             <MudTd DataLabel="Leírás" Style="@rowStyle">
                 <MudTextField T="string" @bind-Value="context.Leiras" Variant="Variant.Text" 
@@ -142,13 +168,27 @@ else
                                Variant="Variant.Outlined"
                                Clearable="true"
                                HelperText="Ha a névből nem ismerhető fel automatikusan">
-                        <MudSelectItem T="string" Value="@((string?)null)">– Automatikus (névből) –</MudSelectItem>
-                        <MudSelectItem T="string" Value="@("A")">A  –  3× In</MudSelectItem>
-                        <MudSelectItem T="string" Value="@("B")">B  –  5× In</MudSelectItem>
-                        <MudSelectItem T="string" Value="@("C")">C  –  10× In</MudSelectItem>
-                        <MudSelectItem T="string" Value="@("D")">D  –  20× In</MudSelectItem>
-                    </MudSelect>
-                </MudItem>
+                            <MudSelectItem T="string" Value="@((string?)null)">– Automatikus (névből) –</MudSelectItem>
+                                <MudSelectItem T="string" Value="@("A")">A  –  3× In</MudSelectItem>
+                                <MudSelectItem T="string" Value="@("B")">B  –  5× In</MudSelectItem>
+                                <MudSelectItem T="string" Value="@("C")">C  –  10× In</MudSelectItem>
+                                <MudSelectItem T="string" Value="@("D")">D  –  20× In</MudSelectItem>
+                                <MudSelectItem T="string" Value="@("EGYEB")">Egyéb (olvadóbiztosíték) – egyedi kioldási szorzó</MudSelectItem>
+                            </MudSelect>
+                        </MudItem>
+                        @if (_ujTipus.EgyediSzorzo)
+                        {
+                            <MudItem xs="12" md="6">
+                                <MudNumericField T="decimal?" @bind-Value="_ujTipus.KioldasiSzorzoElosztoAramkor"
+                                                 Label="Kioldási szorzó – elosztó áramkör *"
+                                                 Min="0m" Variant="Variant.Outlined" />
+                            </MudItem>
+                            <MudItem xs="12" md="6">
+                                <MudNumericField T="decimal?" @bind-Value="_ujTipus.KioldasiSzorzoVegaramkor"
+                                                 Label="Kioldási szorzó – végáramkör *"
+                                                 Min="0m" Variant="Variant.Outlined" />
+                            </MudItem>
+                        }
                 <MudItem xs="12">
                     <MudTextField T="string" @bind-Value="_ujTipus.Leiras" Label="Leírás" 
                                   Lines="2" Variant="Variant.Outlined" />
@@ -210,6 +250,13 @@ else
             return;
         }
 
+        if (_ujTipus.EgyediSzorzo &&
+            (_ujTipus.KioldasiSzorzoElosztoAramkor is null || _ujTipus.KioldasiSzorzoVegaramkor is null))
+        {
+            Snackbar.Add("Olvadóbiztosítéknál mindkét kioldási szorzót (elosztó és végáramkör) meg kell adni!", Severity.Warning);
+            return;
+        }
+
         try
         {
             await TipusService.CreateAsync(_ujTipus);
@@ -232,6 +279,13 @@ else
         if (string.IsNullOrWhiteSpace(tipus.Nev))
         {
             Snackbar.Add("A típus megnevezése kötelező!", Severity.Warning);
+            return;
+        }
+
+        if (tipus.EgyediSzorzo &&
+            (tipus.KioldasiSzorzoElosztoAramkor is null || tipus.KioldasiSzorzoVegaramkor is null))
+        {
+            Snackbar.Add("Olvadóbiztosítéknál mindkét kioldási szorzót (elosztó és végáramkör) meg kell adni!", Severity.Warning);
             return;
         }
 

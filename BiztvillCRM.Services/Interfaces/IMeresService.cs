@@ -20,8 +20,9 @@ public interface IMeresService
     Task DeleteAsync(int id);
 
     Task<JegyzokonyvAdatok?> BetoltJegyzokonyvAdatokAsync(int meresId);
-    Task MentesJegyzokonyvAdatokkalAsync(int meresId, JegyzokonyvAdatok adatok);
-    Task MentesJegyzokonyvAdatokkalEsStatuszAsync(int meresId, JegyzokonyvAdatok adatok, MeresStatusz statusz, string? eredmeny);
+    Task MentesJegyzokonyvAdatokkalAsync(int meresId, JegyzokonyvAdatok adatok, int? ugyfelId = null, int? telephelyId = null);
+    Task MentesJegyzokonyvAdatokkalEsStatuszAsync(int meresId, JegyzokonyvAdatok adatok, MeresStatusz statusz, string? eredmeny, int? ugyfelId = null, int? telephelyId = null);
+    Task EllenorzottAiMeresMenteseAsync(int meresId, JegyzokonyvAdatok adatok, MeresStatusz statusz, string? eredmeny);
     Task StatuszFrissitesAsync(int meresId, MeresStatusz statusz, string? eredmeny);
 
     /// <summary>

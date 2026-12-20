@@ -5,6 +5,7 @@
 @using Microsoft.AspNetCore.Components.Web
 @inject IErintesvedelmiModOsztalyService ModOsztalyService
 @inject ITularamvedelemTipusService TularamvedelemService
+@inject BiztvillCRM.Web.Services.MeresiPontMinositesService MeresiPontMinositesService
 @inject IJSRuntime JS
 @inject IJegyzokonyvOcrService OcrService
 @inject ISnackbar Snackbar
@@ -33,6 +34,13 @@
             <MudSelectItem Value="@("TT")">TT - Földelt nullavezetős rendszer</MudSelectItem>
             <MudSelectItem Value="@("IT")">IT - Szigetelt csillapontú rendszer</MudSelectItem>
         </MudSelect>
+
+        <MudCheckBox T="bool" Value="@ZarlatiAramEllenorzesEnabled"
+                     ValueChanged="@OnZarlatiAramEllenorzesEnabledChanged"
+                     Color="Color.Primary"
+                     Class="mb-2">
+            Zárlati áram ellenőrzése (opcionális, mérési pontonként megadható)
+        </MudCheckBox>
     }
 
     @if (MeresiPontok.Any())
@@ -79,7 +87,7 @@
                       RowStyleFunc="@((pont, idx) => pont.UzemenKivul ? "background-color:#fff9c4;" : null)">
                 <GroupHeaderTemplate>
                     @{ var csoportNev = (string)context.Key; }
-                    <MudTh colspan="10" Style="text-align:left; font-weight:bold; padding: 6px 12px; background:#f5f5f5; font-size:0.95rem;">
+                    <MudTh colspan="@(ZarlatiAramEllenorzesEnabled ? 11 : 10)" Style="text-align:left; font-weight:bold; padding: 6px 12px; background:#f5f5f5; font-size:0.95rem;">
                         @if (_szerkesztettHelyiseg == csoportNev)
                         {
                             <MudStack Row="true" AlignItems="AlignItems.Center" Spacing="1">
@@ -116,6 +124,10 @@
                     <MudTh Style="width: 80px;">ÁVK</MudTh>
                     <MudTh Style="width: 100px;">PE foly.</MudTh>
                     <MudTh Style="width: 120px;">ÉRTÉK [Ω]</MudTh>
+                    @if (ZarlatiAramEllenorzesEnabled)
+                    {
+                        <MudTh Style="width: 150px;">Zárlati áram [A]</MudTh>
+                    }
                     <MudTh Style="width: 140px;">Minősítés</MudTh>
                     <MudTh Style="width: 160px;"></MudTh>
                 </HeaderContent>
@@ -192,6 +204,19 @@
                                 }
                             </ItemTemplate>
                         </MudAutocomplete>
+                        @if (EgyediSzorzoTipus(context))
+                        {
+                            <MudSelect T="string" Value="@context.AramkorTipus"
+                                       ValueChanged="@((string? val) => OnAramkorTipusChanged(context, val))"
+                                       Variant="Variant.Text"
+                                       Margin="Margin.Dense"
+                                       Dense="true"
+                                       Placeholder="Áramkör típusa"
+                                       Class="mt-1">
+                                <MudSelectItem Value="@("Eloszto")">Elosztó áramkör</MudSelectItem>
+                                <MudSelectItem Value="@("Vegaramkor")">Végáramkör</MudSelectItem>
+                            </MudSelect>
+                        }
                     </MudTd>
                     <MudTd DataLabel="ÁVK">
                         @{
@@ -243,6 +268,25 @@
                                          Step="0.01m"
                                          Placeholder="2.5" />
                     </MudTd>
+                    @if (ZarlatiAramEllenorzesEnabled)
+                    {
+                        <MudTd DataLabel="Zárlati áram [A]">
+                            <MudNumericField Value="@context.ZarlatiAram"
+                                             ValueChanged="@((decimal? val) => OnZarlatiAramChanged(context, val))"
+                                             Variant="Variant.Text"
+                                             Margin="Margin.Dense"
+                                             Min="0"
+                                             Step="1m"
+                                             Placeholder="pl. 580" />
+                            @if (!string.IsNullOrEmpty(context.ZarlatiAramMinosites))
+                            {
+                                <MudChip T="string"
+                                         Text="@context.ZarlatiAramMinosites"
+                                         Size="Size.Small"
+                                         Color="@(context.ZarlatiAramMinosites == "MEGFELELT" ? Color.Success : Color.Error)" />
+                            }
+                        </MudTd>
+                    }
                     <MudTd DataLabel="Minősítés">
                         @{
                             var chipPeMod = _modOsztalyok.FirstOrDefault(m => m.Nev == context.Modszer);
@@ -425,7 +469,7 @@
     @{
         var avkJeloltPontok = MeresiPontok.Where(p => p.AVKCsatolva).ToList();
     }
-    @if (EgyMeresMod && avkJeloltPontok.Any() && AvkSorok != null)
+    @if (EgyMeresMod && (avkJeloltPontok.Any() || AvkSorok?.Any() == true) && AvkSorok != null)
     {
         <MudDivider Class="my-4" />
         <MudPaper Class="pa-4" Elevation="2" Style="border-left: 4px solid #1976d2;">
@@ -439,7 +483,7 @@
 
             <AvkMeresiTabla @bind-Sorok="AvkSorok"
                             HalozatTipus="@_lokalisRendszerTipus"
-                            MaxSorok="@avkJeloltPontok.Count" />
+                            MaxSorok="@Math.Max(avkJeloltPontok.Count, AvkSorok.Count)" />
         </MudPaper>
     }
 
@@ -485,8 +529,22 @@
                         <MudSelectItem Value="@("B")">B (5× In)</MudSelectItem>
                         <MudSelectItem Value="@("C")">C (10× In)</MudSelectItem>
                         <MudSelectItem Value="@("D")">D (20× In)</MudSelectItem>
+                        <MudSelectItem Value="@("EGYEB")">Egyéb (olvadóbiztosíték) – kioldási szorzó megadása</MudSelectItem>
                     </MudSelect>
                 </MudItem>
+                @if (_ujTularamvedelem.EgyediSzorzo)
+                {
+                    <MudItem xs="12" md="6">
+                        <MudNumericField @bind-Value="_ujTularamvedelem.KioldasiSzorzoElosztoAramkor"
+                                         Label="Kioldási szorzó – elosztó áramkör"
+                                         Min="0m" Variant="Variant.Outlined" />
+                    </MudItem>
+                    <MudItem xs="12" md="6">
+                        <MudNumericField @bind-Value="_ujTularamvedelem.KioldasiSzorzoVegaramkor"
+                                         Label="Kioldási szorzó – végáramkör"
+                                         Min="0m" Variant="Variant.Outlined" />
+                    </MudItem>
+                }
                 <MudItem xs="12">
                     <MudTextField @bind-Value="_ujTularamvedelem.Leiras"
                                   Label="Megjegyzés"
@@ -528,6 +586,16 @@
     [Parameter] public string Cim { get; set; } = "📊 Mérési pontok táblázat (3. oldal)";
     [Parameter] public bool EgyszeruMod { get; set; } = false;
     [Parameter] public bool EgyMeresMod { get; set; } = false;
+
+    [Parameter] public bool ZarlatiAramEllenorzesEnabled { get; set; } = false;
+    [Parameter] public EventCallback<bool> ZarlatiAramEllenorzesEnabledChanged { get; set; }
+
+    private async Task OnZarlatiAramEllenorzesEnabledChanged(bool ujErtek)
+    {
+        ZarlatiAramEllenorzesEnabled = ujErtek;
+        await ZarlatiAramEllenorzesEnabledChanged.InvokeAsync(ujErtek);
+        StateHasChanged();
+    }
 
     // === PARAMÉTER – az @code blokk [Parameter] listájához ===
     [Parameter] public List<AvkSor>? AvkSorok { get; set; }
@@ -595,55 +663,6 @@
         {
             _lokalisRendszerTipus = RendszerTipus;
             _elozoRendszerTipus = RendszerTipus;
-        }
-    }
-
-    protected override async Task OnParametersSetAsync()
-    {
-        if (RendszerTipus != _elozoRendszerTipus)
-        {
-            _lokalisRendszerTipus = RendszerTipus;
-            _elozoRendszerTipus = RendszerTipus;
-        }
-
-        if (_modOsztalyok.Any() && _tularamvedelemTipusok.Any())
-            KorrigalMinositeseket(); // ← már nem async!
-    }
-
-    // IN-MEMORY lookup, NEM DB hívás!
-    private void KorrigalMinositeseket()
-    {
-        var cult = System.Globalization.CultureInfo.InvariantCulture;
-
-        foreach (var pont in MeresiPontok)
-        {
-            if (pont.Modszer == "EPH")
-            {
-                // EPH minősítését az OnHurokimpedanciaChanged / OnEphMinositesAtirasa kezeli,
-                // a manuális felülbírálás miatt itt nem számoljuk újra.
-                continue;
-            }
-
-            var mod = _modOsztalyok.FirstOrDefault(m => m.Nev == pont.Modszer);
-            bool peTiltott = mod != null && !mod.VanPeFolyt;
-
-            if (peTiltott && pont.PEFolytMegfelelt)
-            {
-                pont.Minosites = "NEM FELELT MEG";
-            }
-            else if (pont.MertHurokimpedancia.HasValue && !string.IsNullOrEmpty(pont.TularamvedelemTipusa))
-            {
-                // In-memory számítás – NEM DB hívás!
-                var tipus = _tularamvedelemTipusok
-                    .FirstOrDefault(t => t.Nev.Equals(pont.TularamvedelemTipusa, StringComparison.OrdinalIgnoreCase));
-
-                if (tipus != null && tipus.MaxHurokimpedancia > 0)
-                {
-                    pont.Minosites = pont.MertHurokimpedancia.Value <= tipus.MaxHurokimpedancia
-                        ? "MEGFELELT"
-                        : "NEM FELELT MEG";
-                }
-            }
         }
     }
 
@@ -729,7 +748,12 @@
         // Először mindig beállítjuk az értéket
         pont.TularamvedelemTipusa = ujTipus;
 
-        InvokeAsync(async () => await SzamolMinositest(pont));
+        InvokeAsync(async () =>
+        {
+            await SzamolMinositest(pont);
+            if (pont.ZarlatiAram.HasValue)
+                await SzamolZarlatiAramMinositest(pont);
+        });
 
         // NEM indítunk időzítőt - csak az OnBlur-ben ellenőrzünk
     }
@@ -759,65 +783,58 @@
         InvokeAsync(async () => await SzamolMinositest(pont));
     }
 
-    private async Task SzamolMinositest(MeresiPontSor pont)
+    private void OnZarlatiAramChanged(MeresiPontSor pont, decimal? ujErtek)
     {
-        if (pont.Modszer == "EPH")
+        pont.ZarlatiAram = ujErtek;
+        InvokeAsync(async () => await SzamolZarlatiAramMinositest(pont));
+    }
+
+    /// <summary>
+    /// A megadott zárlati áram minősítése az MSZ EN 60898-1 szabvány szerinti
+    /// "biztosan kioldó áram" (I_t = 1,45 × In, hideg állapot - a gyengébb követelmény)
+    /// alapján: a zárlati áramnak legalább ekkorának kell lennie.
+    /// </summary>
+    private async Task SzamolZarlatiAramMinositest(MeresiPontSor pont)
+    {
+        if (!pont.ZarlatiAram.HasValue || string.IsNullOrWhiteSpace(pont.TularamvedelemTipusa))
         {
-            EphMinositesSzamitas(pont);
-        }
-        else if (pont.MertHurokimpedancia.HasValue && !string.IsNullOrEmpty(pont.TularamvedelemTipusa))
-        {
-            pont.MinositesFigyelmeztetes = false;
-            pont.Minosites = await TularamvedelemService.SzamolMinositestAsync(
-                pont.TularamvedelemTipusa,
-                pont.MertHurokimpedancia.Value);
-            pont.ErtekOhm = pont.MertHurokimpedancia.Value.ToString("F2");
+            pont.ZarlatiAramMinosites = null;
         }
         else
         {
-            // Ha törölték az értéket → alaphelyzetbe
-            pont.MinositesFigyelmeztetes = false;
-            pont.Minosites = "MEGFELELT";
+            pont.ZarlatiAramMinosites = await TularamvedelemService.SzamolZarlatiAramMinositestAsync(
+                pont.TularamvedelemTipusa,
+                pont.ZarlatiAram.Value);
         }
 
         await OnChange.InvokeAsync();
         StateHasChanged();
     }
 
-    /// <summary>
-    /// EPH (kiegyenlítő védelem) minősítés-szabály:
-    /// - &lt;2Ω  → MEGFELELT
-    /// - 2-10Ω → MEGFELELT, de figyelmeztetéssel ("!")
-    /// - &gt;10Ω → NEM FELELT MEG (kézzel felülbírálható)
-    /// </summary>
-    private void EphMinositesSzamitas(MeresiPontSor pont)
+    private void OnAramkorTipusChanged(MeresiPontSor pont, string? ujErtek)
     {
-        pont.ErtekOhm = pont.MertHurokimpedancia?.ToString("F2") ?? "";
+        pont.AramkorTipus = ujErtek;
+        InvokeAsync(async () => await SzamolMinositest(pont));
+    }
 
-        if (!pont.MertHurokimpedancia.HasValue)
-        {
-            pont.MinositesFigyelmeztetes = false;
-            pont.Minosites = "MEGFELELT";
-            return;
-        }
+    /// <summary>
+    /// Igaz, ha az adott mérési ponthoz kiválasztott túláramvédelmi típus olvadóbiztosíték
+    /// (egyedi, kézzel megadott kioldási szorzóval), így az áramkör típusát (elosztó/végáramkör)
+    /// is meg kell adni a minősítés helyes kiszámításához.
+    /// </summary>
+    private bool EgyediSzorzoTipus(MeresiPontSor pont)
+    {
+        if (string.IsNullOrWhiteSpace(pont.TularamvedelemTipusa)) return false;
+        var tipus = _tularamvedelemTipusok.FirstOrDefault(t =>
+            t.Nev.Equals(pont.TularamvedelemTipusa, StringComparison.OrdinalIgnoreCase));
+        return tipus?.EgyediSzorzo == true;
+    }
 
-        var ertek = pont.MertHurokimpedancia.Value;
-
-        if (ertek < 2m)
-        {
-            pont.MinositesFigyelmeztetes = false;
-            pont.Minosites = "MEGFELELT";
-        }
-        else if (ertek <= 10m)
-        {
-            pont.MinositesFigyelmeztetes = true;
-            pont.Minosites = "MEGFELELT";
-        }
-        else
-        {
-            pont.MinositesFigyelmeztetes = false;
-            pont.Minosites = "NEM FELELT MEG";
-        }
+    private async Task SzamolMinositest(MeresiPontSor pont)
+    {
+        await MeresiPontMinositesService.SzamolAsync(pont, _lokalisRendszerTipus, _modOsztalyok.FirstOrDefault(m => m.Nev == pont.Modszer));
+        await OnChange.InvokeAsync();
+        StateHasChanged();
     }
 
     /// <summary>
@@ -833,7 +850,7 @@
         }
         else
         {
-            EphMinositesSzamitas(pont);
+            await MeresiPontMinositesService.SzamolAsync(pont, _lokalisRendszerTipus, _modOsztalyok.FirstOrDefault(m => m.Nev == pont.Modszer));
         }
 
         await OnChange.InvokeAsync();
@@ -985,6 +1002,13 @@
             return;
         }
 
+        if (_ujTularamvedelem.EgyediSzorzo &&
+            (_ujTularamvedelem.KioldasiSzorzoElosztoAramkor is null || _ujTularamvedelem.KioldasiSzorzoVegaramkor is null))
+        {
+            Snackbar.Add("Olvadóbiztosítéknál mindkét kioldási szorzót (elosztó és végáramkör) meg kell adni!", Severity.Warning);
+            return;
+        }
+
         try
         {
             await TularamvedelemService.CreateAsync(_ujTularamvedelem);
@@ -1088,8 +1112,8 @@
             pont.TularamvedelemTipusa = "";
             pont.AVKCsatolva = false;
             pont.PEFolytMegfelelt = true;
-            EphMinositesSzamitas(pont);
         }
+        await MeresiPontMinositesService.SzamolAsync(pont, _lokalisRendszerTipus, modOsztaly);
 
         await OnChange.InvokeAsync();
         StateHasChanged();

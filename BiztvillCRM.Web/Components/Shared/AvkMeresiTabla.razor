@@ -11,7 +11,7 @@
 
 <MudAlert Severity="Severity.Info" Dense="true" Class="mb-2">
     <strong>Hálózat: @(HalozatTipus ?? "TN")</strong> —
-    Megengedett max: IΔn mért ≤ <strong>@AvkHatarertekService.GetHatarertekek(HalozatTipus, null).MaxIDnMa mA</strong> |
+    IΔn mért: soronként a beállított névleges érzékenységig |
     t1× ≤ <strong>@AvkHatarertekService.GetHatarertekek(HalozatTipus, null).MaxT1x_s ms</strong> |
     t5× ≤ <strong>@AvkHatarertekService.GetHatarertekek(HalozatTipus, null).MaxT5x_s ms</strong>
 </MudAlert>
@@ -150,7 +150,7 @@
                     @if (IsIdnTullepve(sor))
                     {
                         <MudText Typo="Typo.caption" Color="Color.Error">
-                            max: @AvkHatarertekService.GetHatarertekek(HalozatTipus, sor.TipusKod).MaxIDnMa mA
+                            max: @GetMaxIDnMa(sor) mA
                         </MudText>
                     }
                 </td>
@@ -469,16 +469,20 @@
     }
 
     // === HATÁRÉRTÉK ELLENŐRZÉS ===
-    private bool IsIdnTullepve(AvkSor sor)
+    private decimal GetMaxIDnMa(AvkSor sor)
     {
         var hatar = AvkHatarertekService.GetHatarertekek(HalozatTipus, sor.TipusKod);
+        return decimal.TryParse(sor.IDn, System.Globalization.NumberStyles.Any,
+                   System.Globalization.CultureInfo.InvariantCulture, out var nevleges) && nevleges > 0
+            ? nevleges
+            : hatar.MaxIDnMa;
+    }
+
+    private bool IsIdnTullepve(AvkSor sor)
+    {
         var cult  = System.Globalization.CultureInfo.InvariantCulture;
         var style = System.Globalization.NumberStyles.Any;
-
-        // Névleges IDn alapján határérték
-        decimal maxIdn = hatar.MaxIDnMa;
-        if (decimal.TryParse(sor.IDn, style, cult, out var nevleges) && nevleges > 0)
-            maxIdn = nevleges;
+        var maxIdn = GetMaxIDnMa(sor);
 
         if (sor.IsNegyPolus)
         {
@@ -528,15 +532,15 @@
                 .Select(s => decimal.TryParse(s, style, cult, out var v) ? v : 0m)
                 .DefaultIfEmpty(0m).Max();
 
-            sor.Eredmeny = AvkHatarertekService.SzamitEredmenyNevlegesAlapjan(
-                HalozatTipus, sor.TipusKod, sor.IDn,
-                maxIdn.ToString(cult), maxT1x.ToString(cult), maxT5x.ToString(cult));
+            sor.Eredmeny = AvkHatarertekService.SzamitEredmeny(
+                HalozatTipus, sor.TipusKod,
+                maxIdn.ToString(cult), maxT1x.ToString(cult), maxT5x.ToString(cult), sor.IDn);
         }
         else
         {
-            sor.Eredmeny = AvkHatarertekService.SzamitEredmenyNevlegesAlapjan(
-                HalozatTipus, sor.TipusKod, sor.IDn,
-                sor.IDnMert, sor.T1x, sor.T5x);
+            sor.Eredmeny = AvkHatarertekService.SzamitEredmeny(
+                HalozatTipus, sor.TipusKod,
+                sor.IDnMert, sor.T1x, sor.T5x, sor.IDn);
         }
         StateHasChanged();
     }
@@ -610,7 +614,7 @@
 
             if (!letezik)
             {
-                await UjAvkTipusDialogMegnyitasa(tipusNev);
+                await UjAvkTipusDialogMegnyitasa(sor, tipusNev);
             }
         }
     }
@@ -641,9 +645,11 @@
     // === ÚJ ÁVK TÍPUS DIALOG ===
     private bool _ujAvkTipusDialogNyitva = false;
     private AvkVedelemTipus? _ujAvkTipus;
+    private AvkSor? _ujAvkSor;
 
-    private async Task UjAvkTipusDialogMegnyitasa(string tipusNev)
+    private async Task UjAvkTipusDialogMegnyitasa(AvkSor sor, string tipusNev)
     {
+        _ujAvkSor = sor;
         _ujAvkTipus = new AvkVedelemTipus
         {
             Nev = tipusNev,
@@ -664,6 +670,7 @@
     {
         _ujAvkTipusDialogNyitva = false;
         _ujAvkTipus = null;
+        _ujAvkSor = null;
     }
 
     private async Task UjAvkTipusMentese()
@@ -678,6 +685,16 @@
         {
             await AvkTipusService.MentesAsync(_ujAvkTipus);
             _tipusok.Add(_ujAvkTipus);
+            if (_ujAvkSor is not null)
+            {
+                _ujAvkSor.AvkTipusId = _ujAvkTipus.Id;
+                _ujAvkSor.TipusKod = _ujAvkTipus.TipusKod;
+                _ujAvkSor.In = _ujAvkTipus.In.ToString("0.#");
+                _ujAvkSor.IDn = _ujAvkTipus.IDn.ToString("0.#");
+                _ujAvkSor.Un = _ujAvkTipus.Un.ToString("0.#");
+                _ujAvkSor.Polusszam = _ujAvkTipus.Polusszam.ToString();
+                AutoEredmeny(_ujAvkSor);
+            }
             Snackbar.Add($"'{_ujAvkTipus.Nev}' ÁVK típus létrehozva - felülvizsgálatra vár!", Severity.Success);
             UjAvkTipusDialogBezarasa();
         }

@@ -17,7 +17,6 @@
 @inject IMellekletJegyzokonyvService MellekletService
 @inject IHvmPdfService HvmPdfService
 @inject IAvkPdfService AvkPdfService
-@inject IJegyzokonyvWordService JegyzokonyvWordService
 @inject IMeresTipusService MeresTipusService
 @attribute [Microsoft.AspNetCore.Authorization.AllowAnonymous]
 @layout BiztvillCRM.Web.Components.Layout.PublicLayout
@@ -138,7 +137,7 @@
                                     </MudTd>
                                     <MudTd>
                                         <MudChip T="string" Size="Size.Small"
-                                                 Color="@(context.Eredmeny == "MEGFELELT" ? Color.Success : context.Eredmeny == "NEM MEGFELELT" ? Color.Error : Color.Default)">
+                                                 Color="@(MeresEredmeny.Megjeleniteshez(context.Eredmeny) == MeresEredmeny.Megfelelt ? Color.Success : MeresEredmeny.Megjeleniteshez(context.Eredmeny) == MeresEredmeny.NemFeleltMeg ? Color.Error : Color.Default)">
                                             @(context.Eredmeny ?? "–")
                                         </MudChip>
                                     </MudTd>
@@ -908,29 +907,7 @@
                 }
                 else
                 {
-                    var mellekletTipus = _tipusok.FirstOrDefault(t => t.MellekletTipusKod == melleklet.Tipus);
-                    var sablonId = mellekletTipus?.SablonId;
-                    if (string.IsNullOrEmpty(sablonId))
-                        continue;
-
-                    var mellekletMeres = await MeresService.GetByIdPublicAsync(melleklet.MellekletMeresId!.Value);
-                    if (mellekletMeres == null)
-                        continue;
-
-                    var mellekletAdatok = new JegyzokonyvAdatok();
-                    if (!string.IsNullOrEmpty(mellekletMeres.JegyzokonyvAdatokJson))
-                        mellekletAdatok = System.Text.Json.JsonSerializer.Deserialize<JegyzokonyvAdatok>(
-                            mellekletMeres.JegyzokonyvAdatokJson,
-                            new System.Text.Json.JsonSerializerOptions { PropertyNameCaseInsensitive = true }) ?? new JegyzokonyvAdatok();
-
-                    var wordBytes = await JegyzokonyvWordService.GeneralasAsync(melleklet.MellekletMeresId.Value, mellekletAdatok, sablonId);
-                    if (wordBytes is { Length: > 0 })
-                    {
-                        var fajlNev = $"{melleklet.Szam.Replace("/", "-")}.docx";
-                        await JS.InvokeVoidAsync("downloadFileFromBytes", fajlNev,
-                            "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
-                            wordBytes);
-                    }
+                    continue;
                 }
             }
         }

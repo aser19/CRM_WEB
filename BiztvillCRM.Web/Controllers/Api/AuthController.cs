@@ -1,4 +1,5 @@
 using BiztvillCRM.Shared.Dtos.Mobile;
+using BiztvillCRM.Shared.Enums;
 using BiztvillCRM.Shared.Models;
 using BiztvillCRM.Web.Services;
 using Microsoft.AspNetCore.Identity;
@@ -43,6 +44,13 @@ public class AuthController : ControllerBase
         if (user is null || !user.Aktiv)
             return Unauthorized("Hibás felhasználónév vagy jelszó.");
 
+        var szerepkorok = await _userManager.GetRolesAsync(user);
+        if (szerepkorok.Contains(FelhasznaloSzerepkor.Ai.ToString()))
+        {
+            _logger.LogWarning("AI-fiók mobil API bejelentkezési kísérlete: {UserId}", user.Id);
+            return Unauthorized("Hibás felhasználónév vagy jelszó.");
+        }
+
         var result = await _signInManager.CheckPasswordSignInAsync(user, request.Password, lockoutOnFailure: false);
         if (!result.Succeeded)
         {
@@ -50,7 +58,6 @@ public class AuthController : ControllerBase
             return Unauthorized("Hibás felhasználónév vagy jelszó.");
         }
 
-        var szerepkorok = await _userManager.GetRolesAsync(user);
         var token = await _tokenService.GenerateTokenAsync(user, szerepkorok);
 
         user.UtolsoBelepes = DateTime.UtcNow;

@@ -8,7 +8,6 @@
 @using BiztvillCRM.Services
 @inject IMeresService MeresService
 @inject IMeresTipusService MeresTipusService
-@inject IJegyzokonyvWordService WordService
 @inject IVbfPdfService VbfPdfService
 @inject ICegService CegService
 @inject IFileStorageService FileStorageService
@@ -73,6 +72,26 @@ else
 				</MudItem>
 			</MudGrid>
 		</MudPaper>
+		@if (_vizsgalatiSablonok.Count > 0)
+		{
+			<MudPaper Class="pa-3 mb-4" Elevation="1">
+				<MudStack Row="true" AlignItems="AlignItems.Center" Spacing="2">
+					<MudSelect T="int?" @bind-Value="_kivalasztottSablonId" Label="Mentett sablon betöltése"
+							   Variant="Variant.Outlined" Clearable="true" Class="flex-grow-1">
+						@foreach (var sablon in _vizsgalatiSablonok)
+						{
+							<MudSelectItem T="int?" Value="@sablon.Id">@sablon.MeresTipus?.Nev – @sablon.Nev</MudSelectItem>
+						}
+					</MudSelect>
+					<MudButton Variant="Variant.Filled" Color="Color.Primary"
+							   StartIcon="@Icons.Material.Filled.Download"
+							   Disabled="@(!_kivalasztottSablonId.HasValue || _feldolgozas)"
+							   OnClick="SablonBetolteseAsync">
+						Betöltés
+					</MudButton>
+				</MudStack>
+			</MudPaper>
+		}
 	}
 
 	<MudTabs Elevation="2" Rounded="true" ApplyEffectsToContainer="true" PanelClass="pa-4"
@@ -81,7 +100,7 @@ else
 
 
 		@* ===== 3. OLDAL ===== *@
-		<MudTabPanel Text="3. oldal" Icon="@Icons.Material.Filled.FactCheck">
+		<MudTabPanel Text="Hibák, mellékletek" Icon="@Icons.Material.Filled.FactCheck">
 			<MudGrid>
 				<MudItem xs="12">
 					<MudText Typo="Typo.h6" Class="mb-4">
@@ -178,53 +197,6 @@ else
 								  Placeholder="Megjegyzések a minősítő irathoz..." />
 				</MudItem>
 
-				@* Jogszabályok / szabványok *@
-				@if (_adatok.KijeloltJogszabalyok.Any())
-				{
-					var jogszabalyok = _adatok.KijeloltJogszabalyok.Where(j => !j.IsSzabvany).OrderBy(j => j.Szam).ToList();
-					var szabvanyok   = _adatok.KijeloltJogszabalyok.Where(j => j.IsSzabvany).OrderBy(j => j.Szam).ToList();
-
-					<MudItem xs="12" Class="mt-4"><MudDivider /></MudItem>
-
-					@if (jogszabalyok.Any())
-					{
-						<MudItem xs="12" Class="mt-3">
-							<MudText Typo="Typo.subtitle1" Class="mb-2">
-								<MudIcon Icon="@Icons.Material.Filled.Gavel" Class="mr-2" />Kapcsolódó jogszabályok
-							</MudText>
-							<MudGrid Spacing="1">
-								@foreach (var j in jogszabalyok)
-								{
-									<MudItem xs="12" md="4" Style="display:flex;align-items:flex-start;">
-										<MudCheckBox @bind-Value="j.Kivalasztva" Color="Color.Primary" Dense="true">
-											<span style="font-size:0.8rem;line-height:1.3;"><strong>@j.Szam</strong> – @j.Cim</span>
-										</MudCheckBox>
-									</MudItem>
-								}
-							</MudGrid>
-						</MudItem>
-					}
-
-					@if (szabvanyok.Any())
-					{
-						<MudItem xs="12" Class="mt-3">
-							<MudText Typo="Typo.subtitle1" Class="mb-2">
-								<MudIcon Icon="@Icons.Material.Filled.Rule" Class="mr-2" />Kapcsolódó szabványok
-							</MudText>
-							<MudGrid Spacing="1">
-								@foreach (var sz in szabvanyok)
-								{
-									<MudItem xs="12" md="4" Style="display:flex;align-items:flex-start;">
-										<MudCheckBox @bind-Value="sz.Kivalasztva" Color="Color.Primary" Dense="true">
-											<span style="font-size:0.8rem;line-height:1.3;"><strong>@sz.Szam</strong> – @sz.Cim</span>
-										</MudCheckBox>
-									</MudItem>
-								}
-							</MudGrid>
-						</MudItem>
-					}
-				}
-
 				@* Következő felülvizsgálat dátuma *@
 				<MudItem xs="12" Class="mt-4"><MudDivider /></MudItem>
 				<MudItem xs="12" Class="mt-3">
@@ -234,7 +206,7 @@ else
 					</MudText>
 				</MudItem>
 				<MudItem xs="12" md="5">
-					<MudDatePicker Date="_adatok.KovetkezoFelulvizsgalatDatum"
+					<MudDatePicker PickerVariant="PickerVariant.Dialog" Date="_adatok.KovetkezoFelulvizsgalatDatum"
 								   DateChanged="@((DateTime? d) => _adatok.KovetkezoFelulvizsgalatDatum = d)"
 								   Label="Határidő (manuálisan felülírható)"
 								   Variant="Variant.Outlined" DateFormat="yyyy.MM.dd" Clearable="true"
@@ -358,7 +330,7 @@ else
 		</MudTabPanel>
 
 		@* ===== 4. OLDAL ===== *@
-		<MudTabPanel Text="4. oldal" Icon="@Icons.Material.Filled.ElectricBolt">
+		<MudTabPanel Text="Berendezés,szabványok" Icon="@Icons.Material.Filled.ElectricBolt">
 			<MudGrid>
 				<MudItem xs="12">
 					<MudText Typo="Typo.h6" Class="mb-4">
@@ -500,7 +472,7 @@ else
 		</MudTabPanel>
 
 		@* ===== 5. OLDAL ===== *@
-		<MudTabPanel Text="5. oldal" Icon="@Icons.Material.Filled.FactCheck">
+		<MudTabPanel Text="Ellenőrzések" Icon="@Icons.Material.Filled.FactCheck">
 			<MudGrid>
 				<MudItem xs="12">
 					<MudText Typo="Typo.h6" Class="mb-4">
@@ -527,15 +499,15 @@ else
 				@foreach (var (bet, szoveg) in szerkezetek)
 				{
 					<MudItem xs="12">
-						<MudStack Row="true" AlignItems="AlignItems.Start" Spacing="3">
+						<MudStack Row="true" AlignItems="AlignItems.Start" Spacing="3" Class="flex-wrap">
 							<MudText Style="min-width:16px;font-weight:600;">@bet)</MudText>
-							<MudText Style="flex:1;">@szoveg</MudText>
-							<MudSelect T="string" Style="min-width:90px;max-width:90px;" Variant="Variant.Outlined" Margin="Margin.Dense"
-									   Value="@GetEllen5(bet, false)" ValueChanged="@((string v) => SetEllen5(bet, false, v))">
-								<MudSelectItem Value="@("MF")">MF</MudSelectItem>
-								<MudSelectItem Value="@("NMF")">NMF</MudSelectItem>
-								<MudSelectItem Value="@("NA")">NA</MudSelectItem>
-							</MudSelect>
+							<MudText Style="flex:1 1 180px;">@szoveg</MudText>
+							<MudRadioGroup T="string" Class="d-flex flex-row flex-nowrap" Style="flex-shrink:0;" aria-label="@szoveg"
+										   Value="@GetEllen5(bet, false)" ValueChanged="@((string v) => SetEllen5(bet, false, v))">
+								<MudRadio Value="@("MF")" Color="Color.Primary" Dense="true"><span style="@MinositesSzovegStilus(GetEllen5(bet, false), "MF")">MF</span></MudRadio>
+								<MudRadio Value="@("NMF")" Color="Color.Primary" Dense="true"><span style="@MinositesSzovegStilus(GetEllen5(bet, false), "NMF")">NMF</span></MudRadio>
+								<MudRadio Value="@("NA")" Color="Color.Primary" Dense="true"><span style="@MinositesSzovegStilus(GetEllen5(bet, false), "NA")">NA</span></MudRadio>
+							</MudRadioGroup>
 							<MudTextField Value="@GetEllen5Megjegyzes(bet, false)" ValueChanged="@((string v) => SetEllen5Megjegyzes(bet, false, v))"
 										  Variant="Variant.Outlined" Margin="Margin.Dense" Placeholder="Megjegyzés..." Style="min-width:200px;" />
 						</MudStack>
@@ -574,15 +546,15 @@ else
 				@foreach (var (bet, szoveg) in megtekintesek)
 				{
 					<MudItem xs="12">
-						<MudStack Row="true" AlignItems="AlignItems.Start" Spacing="3">
+						<MudStack Row="true" AlignItems="AlignItems.Start" Spacing="3" Class="flex-wrap">
 							<MudText Style="min-width:16px;font-weight:600;">@bet)</MudText>
-							<MudText Style="flex:1;">@szoveg</MudText>
-							<MudSelect T="string" Style="min-width:90px;max-width:90px;" Variant="Variant.Outlined" Margin="Margin.Dense"
-									   Value="@GetEllen5(bet, true)" ValueChanged="@((string v) => SetEllen5(bet, true, v))">
-								<MudSelectItem Value="@("MF")">MF</MudSelectItem>
-								<MudSelectItem Value="@("NMF")">NMF</MudSelectItem>
-								<MudSelectItem Value="@("NA")">NA</MudSelectItem>
-							</MudSelect>
+							<MudText Style="flex:1 1 180px;">@szoveg</MudText>
+							<MudRadioGroup T="string" Class="d-flex flex-row flex-nowrap" Style="flex-shrink:0;" aria-label="@szoveg"
+										   Value="@GetEllen5(bet, true)" ValueChanged="@((string v) => SetEllen5(bet, true, v))">
+								<MudRadio Value="@("MF")" Color="Color.Primary" Dense="true"><span style="@MinositesSzovegStilus(GetEllen5(bet, true), "MF")">MF</span></MudRadio>
+								<MudRadio Value="@("NMF")" Color="Color.Primary" Dense="true"><span style="@MinositesSzovegStilus(GetEllen5(bet, true), "NMF")">NMF</span></MudRadio>
+								<MudRadio Value="@("NA")" Color="Color.Primary" Dense="true"><span style="@MinositesSzovegStilus(GetEllen5(bet, true), "NA")">NA</span></MudRadio>
+							</MudRadioGroup>
 							<MudTextField Value="@GetEllen5Megjegyzes(bet, true)" ValueChanged="@((string v) => SetEllen5Megjegyzes(bet, true, v))"
 										  Variant="Variant.Outlined" Margin="Margin.Dense" Placeholder="Megjegyzés..." Style="min-width:200px;" />
 						</MudStack>
@@ -615,15 +587,15 @@ else
 				@foreach (var (bet, szoveg) in meresek)
 				{
 					<MudItem xs="12">
-						<MudStack Row="true" AlignItems="AlignItems.Start" Spacing="3">
+						<MudStack Row="true" AlignItems="AlignItems.Start" Spacing="3" Class="flex-wrap">
 							<MudText Style="min-width:16px;font-weight:600;">@bet)</MudText>
-							<MudText Style="flex:1;">@szoveg</MudText>
-							<MudSelect T="string" Style="min-width:90px;max-width:90px;" Variant="Variant.Outlined" Margin="Margin.Dense"
-									   Value="@GetEllen5Meres(bet)" ValueChanged="@((string v) => SetEllen5Meres(bet, v))">
-								<MudSelectItem Value="@("MF")">MF</MudSelectItem>
-								<MudSelectItem Value="@("NMF")">NMF</MudSelectItem>
-								<MudSelectItem Value="@("NA")">NA</MudSelectItem>
-							</MudSelect>
+							<MudText Style="flex:1 1 180px;">@szoveg</MudText>
+							<MudRadioGroup T="string" Class="d-flex flex-row flex-nowrap" Style="flex-shrink:0;" aria-label="@szoveg"
+										   Value="@GetEllen5Meres(bet)" ValueChanged="@((string v) => SetEllen5Meres(bet, v))">
+								<MudRadio Value="@("MF")" Color="Color.Primary" Dense="true"><span style="@MinositesSzovegStilus(GetEllen5Meres(bet), "MF")">MF</span></MudRadio>
+								<MudRadio Value="@("NMF")" Color="Color.Primary" Dense="true"><span style="@MinositesSzovegStilus(GetEllen5Meres(bet), "NMF")">NMF</span></MudRadio>
+								<MudRadio Value="@("NA")" Color="Color.Primary" Dense="true"><span style="@MinositesSzovegStilus(GetEllen5Meres(bet), "NA")">NA</span></MudRadio>
+							</MudRadioGroup>
 							<MudTextField Value="@GetEllen5MeresMegjegyzes(bet)" ValueChanged="@((string v) => SetEllen5MeresMegjegyzes(bet, v))"
 										  Variant="Variant.Outlined" Margin="Margin.Dense" Placeholder="Megjegyzés..." Style="min-width:200px;" />
 						</MudStack>
@@ -639,7 +611,7 @@ else
 		</MudTabPanel>
 
 		@* ===== 6. OLDAL ===== *@
-		<MudTabPanel Text="6. oldal" Icon="@Icons.Material.Filled.LocalFireDepartment">
+		<MudTabPanel Text="OTSZ ellenőrzések" Icon="@Icons.Material.Filled.LocalFireDepartment">
 			<MudGrid>
 				<MudItem xs="12">
 					<MudText Typo="Typo.h6" Class="mb-4">
@@ -672,25 +644,27 @@ else
 				@foreach (var (bet, szoveg) in otsz)
 				{
 					<MudItem xs="12">
-						<MudStack Row="true" AlignItems="AlignItems.Start" Spacing="3">
+						<MudStack Row="true" AlignItems="AlignItems.Start" Spacing="3" Class="flex-wrap">
 							<MudText Style="min-width:16px;font-weight:600;">@bet)</MudText>
-							<MudText Style="flex:1;">@szoveg</MudText>
-							<MudSelect T="string" Style="min-width:90px;max-width:90px;" Variant="Variant.Outlined" Margin="Margin.Dense"
-									   Value="@GetEllen6(bet)" ValueChanged="@((string v) => SetEllen6(bet, v))">
-								<MudSelectItem Value="@("MF")">MF</MudSelectItem>
-								<MudSelectItem Value="@("NMF")">NMF</MudSelectItem>
-								<MudSelectItem Value="@("NA")">NA</MudSelectItem>
-							</MudSelect>
+							<MudText Style="flex:1 1 180px;">@szoveg</MudText>
+							<MudRadioGroup T="string" Class="d-flex flex-row flex-nowrap" Style="flex-shrink:0;" aria-label="@szoveg"
+										   Value="@GetEllen6(bet)" ValueChanged="@((string v) => SetEllen6(bet, v))">
+								<MudRadio Value="@("MF")" Color="Color.Primary" Dense="true"><span style="@MinositesSzovegStilus(GetEllen6(bet), "MF")">MF</span></MudRadio>
+								<MudRadio Value="@("NMF")" Color="Color.Primary" Dense="true"><span style="@MinositesSzovegStilus(GetEllen6(bet), "NMF")">NMF</span></MudRadio>
+								<MudRadio Value="@("NA")" Color="Color.Primary" Dense="true"><span style="@MinositesSzovegStilus(GetEllen6(bet), "NA")">NA</span></MudRadio>
+							</MudRadioGroup>
 							<MudTextField Value="@GetEllen6Megjegyzes(bet)" ValueChanged="@((string v) => SetEllen6Megjegyzes(bet, v))"
 										  Variant="Variant.Outlined" Margin="Margin.Dense" Placeholder="Megjegyzés..." Style="min-width:200px;" />
 						</MudStack>
 					</MudItem>
 				}
+			</MudGrid>
+		</MudTabPanel>
 
-				<MudItem xs="12" Class="mt-4"><MudDivider /></MudItem>
-
-				<MudItem xs="12" Class="mt-3">
-					<MudText Typo="Typo.subtitle1" Class="mb-2">
+		<MudTabPanel Text="VMBSZ" Icon="@Icons.Material.Filled.Apartment">
+			<MudGrid>
+				<MudItem xs="12">
+					<MudText Typo="Typo.h6" Class="mb-4">
 						<MudIcon Icon="@Icons.Material.Filled.Apartment" Class="mr-2" />
 						A VMBSZ létesítési előírásainak ellenőrzése – Szemrevételezéses ellenőrzés
 					</MudText>
@@ -724,14 +698,14 @@ else
 				@foreach (var (key, szoveg) in vmbsz)
 				{
 					<MudItem xs="12">
-						<MudStack Row="true" AlignItems="AlignItems.Start" Spacing="3">
-							<MudText Style="flex:1;">@szoveg</MudText>
-							<MudSelect T="string" Style="min-width:90px;max-width:90px;" Variant="Variant.Outlined" Margin="Margin.Dense"
-									   Value="@GetEllen6V(key)" ValueChanged="@((string v) => SetEllen6V(key, v))">
-								<MudSelectItem Value="@("MF")">MF</MudSelectItem>
-								<MudSelectItem Value="@("NMF")">NMF</MudSelectItem>
-								<MudSelectItem Value="@("NA")">NA</MudSelectItem>
-							</MudSelect>
+						<MudStack Row="true" AlignItems="AlignItems.Start" Spacing="3" Class="flex-wrap">
+							<MudText Style="flex:1 1 180px;">@szoveg</MudText>
+							<MudRadioGroup T="string" Class="d-flex flex-row flex-nowrap" Style="flex-shrink:0;" aria-label="@szoveg"
+										   Value="@GetEllen6V(key)" ValueChanged="@((string v) => SetEllen6V(key, v))">
+								<MudRadio Value="@("MF")" Color="Color.Primary" Dense="true"><span style="@MinositesSzovegStilus(GetEllen6V(key), "MF")">MF</span></MudRadio>
+								<MudRadio Value="@("NMF")" Color="Color.Primary" Dense="true"><span style="@MinositesSzovegStilus(GetEllen6V(key), "NMF")">NMF</span></MudRadio>
+								<MudRadio Value="@("NA")" Color="Color.Primary" Dense="true"><span style="@MinositesSzovegStilus(GetEllen6V(key), "NA")">NA</span></MudRadio>
+							</MudRadioGroup>
 							<MudTextField Value="@GetEllen6VMegjegyzes(key)" ValueChanged="@((string v) => SetEllen6VMegjegyzes(key, v))"
 										  Variant="Variant.Outlined" Margin="Margin.Dense" Placeholder="Megjegyzés..." Style="min-width:200px;" />
 						</MudStack>
@@ -739,39 +713,6 @@ else
 				}
 
 				<MudItem xs="12" Class="mt-4"><MudDivider /></MudItem>
-
-				<MudItem xs="12" Class="mt-3">
-					<MudText Typo="Typo.subtitle1" Class="mb-2">
-						<MudIcon Icon="@Icons.Material.Filled.Shield" Class="mr-2" />
-						A védelmek ellenőrzése (7. oldal)
-					</MudText>
-				</MudItem>
-				<MudItem xs="12">
-					<MudTextField @bind-Value="_adatok.Ellen7_Balesetvédelem" Label="Balesetvédelem" Variant="Variant.Outlined" Lines="4" />
-				</MudItem>
-				<MudItem xs="12">
-					<MudTextField @bind-Value="_adatok.Ellen7_TulaAramvedelem" Label="Túláramvédelem" Variant="Variant.Outlined" Lines="4" />
-				</MudItem>
-				<MudItem xs="12">
-					<MudTextField @bind-Value="_adatok.Ellen7_AramutesElleni" Label="Áramütés elleni védelem" Variant="Variant.Outlined" Lines="4" />
-				</MudItem>
-				<MudItem xs="12">
-					<MudTextField @bind-Value="_adatok.Ellen7_Villamvedelem" Label="Villámvédelem" Variant="Variant.Outlined" Lines="4" />
-				</MudItem>
-				<MudItem xs="12">
-					<MudTextField @bind-Value="_adatok.Ellen7_Tulfeszultseg" Label="Túlfeszültség-védelem" Variant="Variant.Outlined" Lines="4" />
-				</MudItem>
-				<MudItem xs="12">
-					<MudTextField @bind-Value="_adatok.Ellen7_Feszultsegcsokkenes" Label="Feszültségcsökkenés elleni védelem" Variant="Variant.Outlined" Lines="4" />
-				</MudItem>
-				<MudItem xs="12">
-					<MudTextField @bind-Value="_adatok.Ellen7_Elektrosztatikus" Label="Elektrosztatikus feltöltődés elleni védelem" Variant="Variant.Outlined" Lines="4" />
-				</MudItem>
-				<MudItem xs="12"><MudDivider Class="my-3" /></MudItem>
-				<MudItem xs="12"><MudTextField @bind-Value="_adatok.Ellen7_Megjegyzes" Label="Megjegyzések, észrevételek" Variant="Variant.Outlined" Lines="4" /></MudItem>
-				<MudItem xs="12"><MudTextField @bind-Value="_adatok.Ellen7_AtfogoErtekeles" Label="A védelmek átfogó, rendszerszintű értékelése" Variant="Variant.Outlined" Lines="5" /></MudItem>
-				<MudItem xs="12"><MudDivider Class="my-3" /></MudItem>
-				<MudItem xs="12"><MudTextField @bind-Value="_adatok.Ellen7_AltalánosEszrevételek" Label="Általános észrevételek" Variant="Variant.Outlined" Lines="4" /></MudItem>
 
 				@* Áramkörök *@
 				<MudItem xs="12" Class="mt-2">
@@ -821,6 +762,44 @@ else
 					<MudTextField @bind-Value="_adatok.Ellen7_MegjegyzesekEszrevételek" Label="Megjegyzések, észrevételek"
 								  Variant="Variant.Outlined" Lines="4" />
 				</MudItem>
+			</MudGrid>
+		</MudTabPanel>
+
+		@* ===== 7. OLDAL ===== *@
+		<MudTabPanel Text="Védelmek" Icon="@Icons.Material.Filled.Shield">
+			<MudGrid>
+				<MudItem xs="12">
+					<MudText Typo="Typo.h6" Class="mb-4">
+						<MudIcon Icon="@Icons.Material.Filled.Shield" Class="mr-2" />
+						A védelmek ellenőrzése (7. oldal)
+					</MudText>
+				</MudItem>
+				<MudItem xs="12">
+					<MudTextField @bind-Value="_adatok.Ellen7_Balesetvédelem" Label="Balesetvédelem" Variant="Variant.Outlined" Lines="4" />
+				</MudItem>
+				<MudItem xs="12">
+					<MudTextField @bind-Value="_adatok.Ellen7_TulaAramvedelem" Label="Túláramvédelem" Variant="Variant.Outlined" Lines="4" />
+				</MudItem>
+				<MudItem xs="12">
+					<MudTextField @bind-Value="_adatok.Ellen7_AramutesElleni" Label="Áramütés elleni védelem" Variant="Variant.Outlined" Lines="4" />
+				</MudItem>
+				<MudItem xs="12">
+					<MudTextField @bind-Value="_adatok.Ellen7_Villamvedelem" Label="Villámvédelem" Variant="Variant.Outlined" Lines="4" />
+				</MudItem>
+				<MudItem xs="12">
+					<MudTextField @bind-Value="_adatok.Ellen7_Tulfeszultseg" Label="Túlfeszültség-védelem" Variant="Variant.Outlined" Lines="4" />
+				</MudItem>
+				<MudItem xs="12">
+					<MudTextField @bind-Value="_adatok.Ellen7_Feszultsegcsokkenes" Label="Feszültségcsökkenés elleni védelem" Variant="Variant.Outlined" Lines="4" />
+				</MudItem>
+				<MudItem xs="12">
+					<MudTextField @bind-Value="_adatok.Ellen7_Elektrosztatikus" Label="Elektrosztatikus feltöltődés elleni védelem" Variant="Variant.Outlined" Lines="4" />
+				</MudItem>
+				<MudItem xs="12"><MudDivider Class="my-3" /></MudItem>
+				<MudItem xs="12"><MudTextField @bind-Value="_adatok.Ellen7_Megjegyzes" Label="Megjegyzések, észrevételek" Variant="Variant.Outlined" Lines="4" /></MudItem>
+				<MudItem xs="12"><MudTextField @bind-Value="_adatok.Ellen7_AtfogoErtekeles" Label="A védelmek átfogó, rendszerszintű értékelése" Variant="Variant.Outlined" Lines="5" /></MudItem>
+				<MudItem xs="12"><MudDivider Class="my-3" /></MudItem>
+				<MudItem xs="12"><MudTextField @bind-Value="_adatok.Ellen7_AltalánosEszrevételek" Label="Általános észrevételek" Variant="Variant.Outlined" Lines="4" /></MudItem>
 			</MudGrid>
 		</MudTabPanel>
 
@@ -910,7 +889,7 @@ else
 			</MudButton>
 		}
 
-		@if (_aktívTab < 5)
+		@if (_aktívTab < 6)
 		{
 			<MudButton Variant="Variant.Filled" Color="Color.Primary"
 					   EndIcon="@Icons.Material.Filled.ArrowForward"
@@ -996,6 +975,8 @@ else
 	private string _sablonNev = "";
 	private string _sablonLeiras = "";
 	private bool _sablonNevDialogNyitva;
+	private List<VizsgalatiSablon> _vizsgalatiSablonok = [];
+	private int? _kivalasztottSablonId;
 
 	protected override async Task OnInitializedAsync()
 	{
@@ -1060,7 +1041,15 @@ else
 							new System.Text.Json.JsonSerializerOptions { PropertyNameCaseInsensitive = true }
 						) ?? new();
 					}
-					catch { _adatok = new(); }
+					catch { _adatok = new();					}
+				}
+
+				if (_meres is not null && _meres.MeresTipusId > 0)
+				{
+					var cegId = TenantService.IsInRole(FelhasznaloSzerepkor.Admin)
+						? (int?)null
+						: TenantService.GetCurrentCegId();
+					_vizsgalatiSablonok = await VizsgalatiSablonService.GetVbfSablonokAsync(cegId);
 				}
 
 				// ✅ Ha van már mentett jegyzőkönyvszám → módosítás-jelölés hozzáadása
@@ -1099,6 +1088,69 @@ else
 		var alap = System.Text.RegularExpressions.Regex.Replace(
 			jegyzokonyvSzam, @"/M\d+$", "");
 		return $"{alap}/M{modositasokSzama}";
+	}
+
+	private async Task SablonBetolteseAsync()
+	{
+		var sablon = _vizsgalatiSablonok.FirstOrDefault(s => s.Id == _kivalasztottSablonId);
+		if (sablon is null)
+		{
+			Snackbar.Add("Válassz egy betölthető sablont!", Severity.Warning);
+			return;
+		}
+
+		if (string.IsNullOrWhiteSpace(sablon.AdatokJson))
+		{
+			Snackbar.Add("A kiválasztott sablon nem tartalmaz betölthető adatokat.", Severity.Error);
+			return;
+		}
+
+		JegyzokonyvAdatok? sablonAdatok;
+		try
+		{
+			sablonAdatok = System.Text.Json.JsonSerializer.Deserialize<JegyzokonyvAdatok>(
+				sablon.AdatokJson,
+				new System.Text.Json.JsonSerializerOptions { PropertyNameCaseInsensitive = true });
+		}
+		catch (System.Text.Json.JsonException ex)
+		{
+			Snackbar.Add($"A sablon adatai nem tölthetők be: {ex.Message}", Severity.Error);
+			return;
+		}
+
+		if (sablonAdatok is null)
+		{
+			Snackbar.Add("A sablon adatai üresek, ezért nem tölthetők be.", Severity.Error);
+			return;
+		}
+
+		var jelenlegiAdatok = _adatok;
+		sablonAdatok.JegyzokonyvSzam = jelenlegiAdatok.JegyzokonyvSzam;
+		sablonAdatok.ModositasokSzama = jelenlegiAdatok.ModositasokSzama;
+		sablonAdatok.CegId = jelenlegiAdatok.CegId;
+		sablonAdatok.CegNev = jelenlegiAdatok.CegNev;
+		sablonAdatok.CegCim = jelenlegiAdatok.CegCim;
+		sablonAdatok.CegWeb = jelenlegiAdatok.CegWeb;
+		sablonAdatok.CegTelefon = jelenlegiAdatok.CegTelefon;
+		sablonAdatok.Megrendelo = jelenlegiAdatok.Megrendelo;
+		sablonAdatok.VizsgalatHelye = jelenlegiAdatok.VizsgalatHelye;
+		sablonAdatok.FelulvizsgaloNev = jelenlegiAdatok.FelulvizsgaloNev;
+		sablonAdatok.FelulvizsgaloBizonyitvany = jelenlegiAdatok.FelulvizsgaloBizonyitvany;
+		sablonAdatok.FelulvizsgaloKepzes = jelenlegiAdatok.FelulvizsgaloKepzes;
+		sablonAdatok.Aramkorok ??= [];
+		sablonAdatok.KijeloltJogszabalyok ??= [];
+		sablonAdatok.AvkSorok ??= [];
+		sablonAdatok.RbSorok ??= [];
+		sablonAdatok.SziSorok ??= [];
+		sablonAdatok.SablonErtekek ??= [];
+		sablonAdatok.SablonMegjegyzések ??= [];
+		if (sablonAdatok.Aramkorok.Count == 0)
+			sablonAdatok.Aramkorok.Add(new AramkorSor());
+
+		_adatok = sablonAdatok;
+		_legutolsoFelujitasElott = sablonAdatok.LegutolsoFelujitas.StartsWith("<", StringComparison.Ordinal);
+		await BetoltVbfJogszabalyokAsync(_meres?.MeresTipusId ?? 0);
+		Snackbar.Add($"Sablon betöltve: {sablon.Nev}", Severity.Success);
 	}
 
 	/// <summary>
@@ -1188,6 +1240,13 @@ else
 		_feldolgozas = true;
 		try
 		{
+			if (string.Equals(_adatok.VegsoMinosites, "NEM FELELT MEG", StringComparison.OrdinalIgnoreCase) ||
+				string.Equals(_adatok.Eredmeny, "NEM FELELT MEG", StringComparison.OrdinalIgnoreCase))
+			{
+				_adatok.Eredmeny = "NEM FELELT MEG";
+				_adatok.VegsoMinosites = "NEM FELELT MEG";
+			}
+
 			await MeresService.MentesJegyzokonyvAdatokkalEsStatuszAsync(
 				MeresId ?? 0, _adatok, MeresStatusz.Elvegezve, _adatok.Eredmeny);
 
@@ -1223,7 +1282,7 @@ else
 			_mellekletek = await MellekletService.GetByMeresIdAsync(MeresId ?? 0);
 			Snackbar.Add("Mentés és generálás sikeres!", Severity.Success);
 
-			if (_aktívTab < 5)
+			if (_aktívTab < 7)
 			{
 				Navigation.NavigateTo("/meresek");
 				return;
@@ -1234,7 +1293,7 @@ else
 	}
 
 	/// <summary>A jegyzőkönyv kitöltésének félbehagyása: elmenti az eddig kitöltött adatokat, és a mérés
-	/// státuszát "Folyamatban"-ra állítja, hogy a felhasználó később folytathassa a kitöltést Word letöltés nélkül.</summary>
+	/// státuszát "Folyamatban"-ra állítja, hogy a felhasználó később folytathassa a kitöltést.</summary>
 	private async Task FelbeszakitasEsMentesAsync()
 	{
 		_feldolgozas = true;
@@ -1259,6 +1318,7 @@ else
 		{
 			"AVK" => $"/avk-szerkeszto/{m.Id}",
 			"HVM" => $"/hvm-szerkeszto/{m.Id}",
+			"SZI" => $"/szigeteles-szerkeszto/{m.Id}",
 			_     => m.MellekletMeresId.HasValue ? $"/jegyzokonyv/{m.MellekletMeresId.Value}" : $"/meresek"
 		});
 	}
@@ -1541,6 +1601,14 @@ else
 
 	private void SetEllen6VMegjegyzes(string key, string v)
 	{ switch (key) { case "01": _adatok.Ellen6V_01_M = v; break; case "02": _adatok.Ellen6V_02_M = v; break; case "03": _adatok.Ellen6V_03_M = v; break; case "04": _adatok.Ellen6V_04_M = v; break; case "05": _adatok.Ellen6V_05_M = v; break; case "06": _adatok.Ellen6V_06_M = v; break; case "07": _adatok.Ellen6V_07_M = v; break; case "08": _adatok.Ellen6V_08_M = v; break; case "09": _adatok.Ellen6V_09_M = v; break; case "10": _adatok.Ellen6V_10_M = v; break; case "11": _adatok.Ellen6V_11_M = v; break; case "12": _adatok.Ellen6V_12_M = v; break; case "13": _adatok.Ellen6V_13_M = v; break; case "14": _adatok.Ellen6V_14_M = v; break; case "15": _adatok.Ellen6V_15_M = v; break; case "16": _adatok.Ellen6V_16_M = v; break; case "17": _adatok.Ellen6V_17_M = v; break; case "18": _adatok.Ellen6V_18_M = v; break; case "19": _adatok.Ellen6V_19_M = v; break; case "20": _adatok.Ellen6V_20_M = v; break; case "21": _adatok.Ellen6V_21_M = v; break; } }
+
+	private static string MinositesSzovegStilus(string kivalasztott, string ertek) => kivalasztott != ertek ? "" : ertek switch
+	{
+		"MF" => "color: #15803d;",
+		"NMF" => "color: #c62828;",
+		"NA" => "color: #a67c00;",
+		_ => ""
+	};
 
 	private async Task KovetkezoOldalAsync()
 	{

@@ -1471,7 +1471,7 @@
                     </MudItem>
                 }
                 <MudItem xs="12" md="6">
-                    <MudDatePicker Date="_datum"
+                    <MudDatePicker PickerVariant="PickerVariant.Dialog" Date="_datum"
                                    DateChanged="OnDatumValtozas"
                                    Label="Hitelesítés dátuma *"
                                    Editable="true"
@@ -1482,7 +1482,7 @@
                 </MudItem>
                 <MudItem xs="12" md="6">
                     <MudStack Spacing="0">
-                        <MudDatePicker Date="_lejaratDatum"
+                        <MudDatePicker PickerVariant="PickerVariant.Dialog" Date="_lejaratDatum"
                                        DateChanged="OnLejaratDatumValtozas"
                                        Label="@(_manualisLejaratDatum ? "Lejárat (manuális) *" : "Általános lejárat (auto)")"
                                        Editable="true"
@@ -1546,7 +1546,7 @@
                                                           Placeholder="pl.: 2-es benzin pisztoly" />
                                         </MudItem>
                                         <MudItem xs="12" md="3">
-                                            <MudDatePicker @bind-Date="@reszlet.LejaratDatumNullable" 
+                                            <MudDatePicker PickerVariant="PickerVariant.Dialog" @bind-Date="@reszlet.LejaratDatumNullable" 
                                                            Label="Lejárati dátum *" 
                                                            Variant="Variant.Outlined"
                                                            Margin="Margin.Dense"

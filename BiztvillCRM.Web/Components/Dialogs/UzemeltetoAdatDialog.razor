@@ -21,8 +21,8 @@
                 }
             </MudSelect>
 
-            <MudDatePicker @bind-Date="_rogzitesDatum" Label="Rögzítés dátuma" Required="true" ReadOnly="@Readonly" />
-            <MudDatePicker @bind-Date="_kovetkezoEsedekesseg" Label="Következő esedékesség" ReadOnly="@Readonly" />
+            <MudDatePicker @bind-Date="_rogzitesDatum" Label="Rögzítés dátuma" Required="true" ReadOnly="@Readonly" PickerVariant="PickerVariant.Dialog" />
+            <MudDatePicker @bind-Date="_kovetkezoEsedekesseg" Label="Következő esedékesség" ReadOnly="@Readonly" PickerVariant="PickerVariant.Dialog" />
 
             <MudSelect @bind-Value="_adat.Statusz" Label="Státusz" Required="true" Disabled="@Readonly" T="string">
                 <MudSelectItem Value="@("Tervezett")">Tervezett</MudSelectItem>
@@ -60,6 +60,7 @@
                                            Label="@mezo.MezoNev" 
                                            Required="@mezo.Kotelezo"
                                            HelperText="@mezo.Sugo"
+                                           PickerVariant="PickerVariant.Dialog"
                                            ReadOnly="@Readonly" />
                         }
                         else if (mezo.MezoTipus == "Szam")

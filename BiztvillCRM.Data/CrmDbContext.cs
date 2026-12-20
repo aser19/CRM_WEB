@@ -25,6 +25,7 @@ public class CrmDbContext(DbContextOptions<CrmDbContext> options) : IdentityDbCo
     // --- Mérések ---
     public DbSet<MeresTipus> MeresTipusok { get; set; }
     public DbSet<Meres> Meresek { get; set; }
+    public DbSet<MeresVerzio> MeresVerziok { get; set; }
     public DbSet<Kalibracio> Kalibraciok { get; set; }
     public DbSet<ErintesvedelmiModOsztaly> ErintesvedelmiModOsztalyok { get; set; }  // ÚJ
     public DbSet<TularamvedelemTipus> TularamvedelemTipusok { get; set; }  // ÚJ
@@ -110,6 +111,7 @@ public class CrmDbContext(DbContextOptions<CrmDbContext> options) : IdentityDbCo
 
     // --- Felhasználó-Cég kapcsolatok ---
     public DbSet<FelhasznaloCeg> FelhasznaloCegek { get; set; }
+    public DbSet<AiJavaslat> AiJavaslatok { get; set; }
 
     // --- Üzemeltető modul ---
     public DbSet<UzemeltetoSablon> UzemeltetoSablonok { get; set; }
@@ -283,6 +285,24 @@ public class CrmDbContext(DbContextOptions<CrmDbContext> options) : IdentityDbCo
                   .WithMany()
                   .UsingEntity(j => j.ToTable("MeresTagKapcsolatok"));
             entity.Ignore(e => e.KulsoJegyzokonyvPathsLista);
+        });
+
+        // --- MeresVerzio ---
+        modelBuilder.Entity<MeresVerzio>(entity =>
+        {
+            entity.ToTable("MeresVerziok", table =>
+            {
+                table.UseSqlOutputClause(false);
+                table.HasCheckConstraint("CK_MeresVerziok_Verzioszam", "[Verzioszam] > 0");
+                table.HasCheckConstraint("CK_MeresVerziok_LetrehozoId", "LEN(LTRIM(RTRIM([LetrehozoId]))) > 0");
+                table.HasCheckConstraint("CK_MeresVerziok_PillanatkepJson", "ISJSON([PillanatkepJson]) = 1");
+            });
+            entity.HasKey(e => e.Id);
+            entity.HasIndex(e => new { e.MeresId, e.Verzioszam }).IsUnique();
+            entity.Property(e => e.LetrehozoId).HasMaxLength(450).IsRequired();
+            entity.Property(e => e.PillanatkepJson).IsRequired();
+            entity.HasOne(e => e.Meres).WithMany().HasForeignKey(e => e.MeresId).OnDelete(DeleteBehavior.Restrict);
+            entity.HasOne(e => e.Ceg).WithMany().HasForeignKey(e => e.CegId).OnDelete(DeleteBehavior.Restrict);
         });
 
         // --- MeresTag ---   ÚJ
@@ -697,10 +717,14 @@ public class CrmDbContext(DbContextOptions<CrmDbContext> options) : IdentityDbCo
             entity.HasIndex(e => e.Nev).IsUnique();
             entity.Property(e => e.Leiras).HasMaxLength(500);
             entity.Property(e => e.NevlegesAram).HasPrecision(10, 2);
-            entity.Property(e => e.KarakterisztikaFeluliras).HasMaxLength(1); // ÚJ
+            entity.Property(e => e.KarakterisztikaFeluliras).HasMaxLength(10); // ÚJ - "EGYEB" is belefér
+            entity.Property(e => e.KioldasiSzorzoElosztoAramkor).HasPrecision(18, 2);
+            entity.Property(e => e.KioldasiSzorzoVegaramkor).HasPrecision(18, 2);
             entity.Ignore(e => e.Karakterisztika);        // számított, nem tárolt
             entity.Ignore(e => e.KikapcsolasiSzorzo);    // számított, nem tárolt
             entity.Ignore(e => e.MaxHurokimpedancia);     // számított, nem tárolt
+            entity.Ignore(e => e.Ia);                     // számított, nem tárolt
+            entity.Ignore(e => e.EgyediSzorzo);           // számított, nem tárolt
         });
 
                 // --- MeresCsoport ---

@@ -4,7 +4,7 @@ namespace BiztvillCRM.Services.Interfaces;
 
 /// <summary>
 /// Az Időszakos VBF ("Használatbavételt megelőző" / "Kifejezetten" stb.) fő jegyzőkönyv PDF generálása.
-/// A "VBF_KIF_MINTA.docx" Word sablon vizuális elrendezését követi.
+/// A nyomtatott VBF jegyzőkönyv vizuális elrendezését követi.
 /// </summary>
 public interface IVbfPdfService
 {

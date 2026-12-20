@@ -9,6 +9,8 @@
 @using Microsoft.AspNetCore.Authorization
 @using Microsoft.AspNetCore.Identity
 @using Microsoft.EntityFrameworkCore
+@using System.Security.Claims
+@using System.Security.Cryptography
 @inject CrmDbContext Db
 @inject UserManager<Felhasznalo> UserManager
 @inject SignInManager<Felhasznalo> SignInManager
@@ -117,10 +119,12 @@
                     <MudIconButton Icon="@Icons.Material.Filled.LockReset" Size="Size.Small" Color="Color.Warning"
                                    OnClick="@(() => JelszoVisszaallitas(context.Item))" Title="Jelszó visszaállítás" />
                     <MudIconButton Icon="@(context.Item.Aktiv ? Icons.Material.Filled.Block : Icons.Material.Filled.Check)"
-                                   Size="Size.Small"
-                                   Color="@(context.Item.Aktiv ? Color.Error : Color.Success)"
-                                   OnClick="@(() => StatuszValtas(context.Item))"
-                                   Title="@(context.Item.Aktiv ? "Deaktiválás" : "Aktiválás")" />
+                                    Size="Size.Small"
+                                    Color="@(context.Item.Aktiv ? Color.Error : Color.Success)"
+                                    OnClick="@(() => StatuszValtas(context.Item))"
+                                    Title="@(context.Item.Aktiv ? "Deaktiválás" : "Aktiválás")" />
+                    <MudIconButton Icon="@Icons.Material.Filled.SmartToy" Size="Size.Small" Color="Color.Info"
+                                   OnClick="@(() => AiHozzaferesKezelese(context.Item))" Title="Claude Desktop hozzáférés" />
                 </CellTemplate>
             </TemplateColumn>
         </Columns>
@@ -191,6 +195,45 @@
     </DialogActions>
 </MudDialog>
 
+<MudDialog @bind-Visible="_aiDialogLatszik" Options="new DialogOptions { MaxWidth = MaxWidth.Small, FullWidth = true }">
+    <TitleContent>
+        <MudText Typo="Typo.h6">
+            <MudIcon Icon="@Icons.Material.Filled.SmartToy" Class="mr-2" />Claude Desktop hozzáférés
+        </MudText>
+    </TitleContent>
+    <DialogContent>
+        <MudText Class="mb-2">AI-fiók: @_aiFelhasznaloNev</MudText>
+        <MudText Class="mb-2" Typo="Typo.body2">A kapcsolat használatához az adatbázis-frissítés és a Claude Desktop csatlakozó külön beállítása is szükséges.</MudText>
+        @if (_aiFiokLetezik)
+        {
+            <MudTextField @bind-Value="_aiJelszo" Label="Új AI-hozzáférési jelszó" InputType="InputType.Password"
+                          HelperText="Üresen hagyva a jelszó nem változik. Legalább 8 karakter, kis- és nagybetű, valamint szám szükséges." />
+            <MudCheckBox T="bool" @bind-Value="_aiHozzaferesAktiv" Label="AI-hozzáférés aktív" Color="Color.Primary" />
+        }
+        else
+        {
+            <MudText Typo="Typo.body2">Ehhez a felhasználóhoz még nem tartozik AI-fiók. A létrehozott fiók kezdetben inaktív lesz.</MudText>
+        }
+    </DialogContent>
+    <DialogActions>
+        <MudButton OnClick="() => _aiDialogLatszik = false" Color="Color.Default">Bezárás</MudButton>
+        @if (_aiFiokLetezik)
+        {
+            <MudButton OnClick="AiHozzaferesMentesAsync" Color="Color.Primary" Variant="Variant.Filled" Disabled="_mentes">
+                @if (_mentes) { <MudProgressCircular Size="Size.Small" Indeterminate="true" Class="mr-2" /> }
+                Mentés
+            </MudButton>
+        }
+        else
+        {
+            <MudButton OnClick="AiFiokLetrehozasaAsync" Color="Color.Primary" Variant="Variant.Filled" Disabled="_mentes">
+                @if (_mentes) { <MudProgressCircular Size="Size.Small" Indeterminate="true" Class="mr-2" /> }
+                AI-fiók létrehozása
+            </MudButton>
+        }
+    </DialogActions>
+</MudDialog>
+
 <!-- ============================== -->
 <!-- Cégek kezelése dialóg          -->
 <!-- ============================== -->
@@ -239,10 +282,16 @@
     private string _kereses = string.Empty;
     private bool _betoltes = true;
     private bool _dialogLatszik;
+    private bool _aiDialogLatszik;
+    private bool _aiFiokLetezik;
+    private bool _aiHozzaferesAktiv;
     private bool _mentes;
     private bool _isAdmin;
     private bool _ujFelhasznalo;
     private Felhasznalo? _szerkesztettFelhasznalo;
+    private Felhasznalo? _aiFiokTulajdonos;
+    private string _aiFelhasznaloNev = string.Empty;
+    private string _aiJelszo = string.Empty;
     private string _kivalasztottSzerepkor = string.Empty;
     private int _kivalasztottCegId;
     private string _ujJelszo = string.Empty;
@@ -308,6 +357,12 @@
         var cegId = TenantService.GetCurrentCegId();
 
         var query = Db.Users.Include(f => f.Ceg).AsQueryable();
+        var aiRole = await RoleManager.FindByNameAsync(FelhasznaloSzerepkor.Ai.ToString());
+        if (aiRole is not null)
+        {
+            query = query.Where(f => !Db.UserRoles.Any(userRole =>
+                userRole.UserId == f.Id && userRole.RoleId == aiRole.Id));
+        }
 
         if (!_isAdmin)
         {
@@ -394,7 +449,21 @@
             }
 
             await Db.SaveChangesAsync();
-            Snackbar.Add("Cégek sikeresen mentve!", Severity.Success);
+
+            var aiFiok = await AiFiokLekerdezeseAsync(_cegDialogFelhasznalo);
+            if (aiFiok is not null && aiFiok.Aktiv)
+            {
+                aiFiok.Aktiv = false;
+                aiFiok.Modositva = DateTime.UtcNow;
+                var aiResult = await UserManager.UpdateAsync(aiFiok);
+                if (!aiResult.Succeeded)
+                {
+                    Snackbar.Add($"A cégek mentése megtörtént, de az AI-fiók letiltása nem sikerült: {string.Join(", ", aiResult.Errors.Select(error => error.Description))}", Severity.Error);
+                    return;
+                }
+            }
+
+            Snackbar.Add("Cégek sikeresen mentve! Az AI-hozzáférés céges jogosultságváltozás miatt inaktív.", Severity.Success);
             _cegDialogLatszik = false;
             await BetoltesAsync();
         }
@@ -408,7 +477,211 @@
         }
     }
 
-    // --- Felhasználó szerkesztés (változatlan) ---
+    private const string AiTulajdonosClaimTipus = "crm:ai_owner";
+
+    private async Task<Felhasznalo?> AiFiokLekerdezeseAsync(Felhasznalo felhasznalo)
+    {
+        var fiokok = await UserManager.GetUsersForClaimAsync(new Claim(AiTulajdonosClaimTipus, felhasznalo.Id));
+        if (fiokok.Count == 0)
+            return null;
+
+        if (fiokok.Count != 1 || !await UserManager.IsInRoleAsync(fiokok[0], FelhasznaloSzerepkor.Ai.ToString()))
+            throw new InvalidOperationException("Az AI-fiók tulajdonosi kapcsolata érvénytelen; rendszergazdai ellenőrzés szükséges.");
+
+        return fiokok[0];
+    }
+
+    private async Task<(Felhasznalo? Fiok, string? Hiba)> AiFiokLetrehozasaCoreAsync(Felhasznalo tulajdonos)
+    {
+        if (string.IsNullOrWhiteSpace(tulajdonos.UserName))
+            return (null, "Az AI-fiók létrehozásához a felhasználónak bejelentkezési névre van szüksége.");
+
+        var aiFiok = new Felhasznalo
+        {
+            UserName = $"{tulajdonos.UserName}.ai",
+            Nev = $"{tulajdonos.Nev} (AI)",
+            Beosztas = "Claude Desktop",
+            CegId = tulajdonos.CegId,
+            Aktiv = false,
+            LockoutEnabled = true,
+            Letrehozva = DateTime.UtcNow
+        };
+        aiFiok.Email = $"{aiFiok.Id}@ai.invalid";
+        var result = await UserManager.CreateAsync(aiFiok, Convert.ToHexString(RandomNumberGenerator.GetBytes(32)) + "Aa1");
+        if (!result.Succeeded)
+            return (null, $"Az AI-fiók ({aiFiok.UserName}) létrehozása nem sikerült: {string.Join(", ", result.Errors.Select(e => e.Description))}");
+
+        result = await UserManager.AddToRoleAsync(aiFiok, FelhasznaloSzerepkor.Ai.ToString());
+        if (!result.Succeeded)
+            return (null, $"Az AI-fiók szerepkörének mentése nem sikerült: {string.Join(", ", result.Errors.Select(e => e.Description))}");
+
+        result = await UserManager.AddClaimAsync(aiFiok, new Claim(AiTulajdonosClaimTipus, tulajdonos.Id));
+        if (!result.Succeeded)
+            return (null, $"Az AI-fiók tulajdonosának mentése nem sikerült: {string.Join(", ", result.Errors.Select(e => e.Description))}");
+
+        Db.FelhasznaloCegek.Add(new FelhasznaloCeg
+        {
+            FelhasznaloId = aiFiok.Id,
+            CegId = tulajdonos.CegId,
+            Hozzaadva = DateTime.UtcNow
+        });
+        return (aiFiok, null);
+    }
+
+    private async Task AiHozzaferesKezelese(Felhasznalo felhasznalo)
+    {
+        try
+        {
+            var aiFiok = await AiFiokLekerdezeseAsync(felhasznalo);
+            _aiFiokTulajdonos = felhasznalo;
+            _aiFiokLetezik = aiFiok is not null;
+            _aiFelhasznaloNev = aiFiok?.UserName ?? $"{felhasznalo.UserName}.ai";
+            _aiJelszo = string.Empty;
+            _aiHozzaferesAktiv = aiFiok?.Aktiv ?? false;
+            _aiDialogLatszik = true;
+        }
+        catch (InvalidOperationException ex)
+        {
+            Snackbar.Add(ex.Message, Severity.Error);
+        }
+    }
+
+    private async Task AiFiokLetrehozasaAsync()
+    {
+        if (_aiFiokTulajdonos is null || _mentes)
+            return;
+
+        _mentes = true;
+        try
+        {
+            await using var tranzakcio = await Db.Database.BeginTransactionAsync();
+            var tulajdonos = await UserManager.FindByIdAsync(_aiFiokTulajdonos.Id);
+            if (tulajdonos is null || (!_isAdmin && tulajdonos.CegId != TenantService.GetCurrentCegId()))
+            {
+                Snackbar.Add("A felhasználó nem található, vagy nincs jogosultsága a kezeléséhez.", Severity.Error);
+                return;
+            }
+
+            var meglevoFiok = await AiFiokLekerdezeseAsync(tulajdonos);
+            if (meglevoFiok is not null)
+            {
+                _aiFiokLetezik = true;
+                _aiFelhasznaloNev = meglevoFiok.UserName ?? string.Empty;
+                _aiHozzaferesAktiv = meglevoFiok.Aktiv;
+                Snackbar.Add("A felhasználóhoz már tartozik AI-fiók.", Severity.Info);
+                return;
+            }
+
+            var (aiFiok, hiba) = await AiFiokLetrehozasaCoreAsync(tulajdonos);
+            if (aiFiok is null)
+            {
+                Db.ChangeTracker.Clear();
+                Snackbar.Add(hiba ?? "Az AI-fiók létrehozása nem sikerült.", Severity.Error);
+                return;
+            }
+
+            await Db.SaveChangesAsync();
+            await tranzakcio.CommitAsync();
+            _aiFiokLetezik = true;
+            _aiFelhasznaloNev = aiFiok.UserName ?? string.Empty;
+            _aiHozzaferesAktiv = false;
+            _aiJelszo = string.Empty;
+            Snackbar.Add("Az AI-fiók létrejött és inaktív. Aktiválásához állítson be külön jelszót.", Severity.Success);
+        }
+        catch (Exception ex)
+        {
+            Db.ChangeTracker.Clear();
+            Snackbar.Add($"Az AI-fiók létrehozása nem sikerült: {ex.Message}", Severity.Error);
+        }
+        finally
+        {
+            _mentes = false;
+        }
+    }
+
+    private async Task AiHozzaferesMentesAsync()
+    {
+        if (_aiFiokTulajdonos is null)
+            return;
+
+        var aiFiok = await AiFiokLekerdezeseAsync(_aiFiokTulajdonos);
+        if (aiFiok is null)
+        {
+            Snackbar.Add("Az AI-fiók nem található.", Severity.Error);
+            return;
+        }
+
+        var tulajdonos = await UserManager.FindByIdAsync(_aiFiokTulajdonos.Id);
+        if (tulajdonos is null || (!_isAdmin && tulajdonos.CegId != TenantService.GetCurrentCegId()))
+        {
+            Snackbar.Add("A felhasználó nem található, vagy nincs jogosultsága a kezeléséhez.", Severity.Error);
+            return;
+        }
+        if (_aiHozzaferesAktiv && !tulajdonos.Aktiv)
+        {
+            Snackbar.Add("Az AI-fiók csak aktív felhasználóhoz aktiválható.", Severity.Error);
+            return;
+        }
+
+        if (_aiHozzaferesAktiv && !aiFiok.Aktiv && string.IsNullOrWhiteSpace(_aiJelszo))
+        {
+            Snackbar.Add("Az AI-fiók aktiválásához külön hozzáférési jelszót kell beállítani.", Severity.Error);
+            return;
+        }
+
+        if (!string.IsNullOrWhiteSpace(_aiJelszo))
+        {
+            if (_aiJelszo.Length < 8)
+            {
+                Snackbar.Add("Az AI-hozzáférési jelszónak legalább 8 karakteresnek kell lennie.", Severity.Error);
+                return;
+            }
+
+            var token = await UserManager.GeneratePasswordResetTokenAsync(aiFiok);
+            var passwordResult = await UserManager.ResetPasswordAsync(aiFiok, token, _aiJelszo);
+            if (!passwordResult.Succeeded)
+            {
+                Snackbar.Add($"Jelszóhiba: {string.Join(", ", passwordResult.Errors.Select(error => error.Description))}", Severity.Error);
+                return;
+            }
+        }
+
+        var userCegIds = await Db.FelhasznaloCegek
+            .Where(fc => fc.FelhasznaloId == tulajdonos.Id)
+            .Select(fc => fc.CegId)
+            .ToListAsync();
+        if (!userCegIds.Contains(tulajdonos.CegId))
+            userCegIds.Add(tulajdonos.CegId);
+
+        var aiCegKapcsolatok = await Db.FelhasznaloCegek
+            .Where(fc => fc.FelhasznaloId == aiFiok.Id)
+            .ToListAsync();
+        Db.FelhasznaloCegek.RemoveRange(aiCegKapcsolatok.Where(fc => !userCegIds.Contains(fc.CegId)));
+        var meglevoCegIds = aiCegKapcsolatok.Select(fc => fc.CegId).ToHashSet();
+        Db.FelhasznaloCegek.AddRange(userCegIds.Where(cegId => !meglevoCegIds.Contains(cegId)).Select(cegId => new FelhasznaloCeg
+        {
+            FelhasznaloId = aiFiok.Id,
+            CegId = cegId,
+            Hozzaadva = DateTime.UtcNow
+        }));
+        await Db.SaveChangesAsync();
+
+        aiFiok.CegId = tulajdonos.CegId;
+        aiFiok.Aktiv = _aiHozzaferesAktiv;
+        aiFiok.LockoutEnabled = true;
+        aiFiok.Modositva = DateTime.UtcNow;
+        var updateResult = await UserManager.UpdateAsync(aiFiok);
+        if (!updateResult.Succeeded)
+        {
+            Snackbar.Add($"Az AI-fiók állapotának mentése nem sikerült: {string.Join(", ", updateResult.Errors.Select(error => error.Description))}", Severity.Error);
+            return;
+        }
+
+        _aiDialogLatszik = false;
+        Snackbar.Add(_aiHozzaferesAktiv ? "Az AI-fiók hozzáférése aktív." : "Az AI-fiók hozzáférése inaktív.", Severity.Success);
+    }
+
+    // --- Felhasználó szerkesztés ---
 
     private void UjFelhasznaloMegnyitasa()
     {
@@ -460,30 +733,50 @@
                 _szerkesztettFelhasznalo.UserName = string.IsNullOrWhiteSpace(_felhasznaloNev)
                     ? _szerkesztettFelhasznalo.Email
                     : _felhasznaloNev;
+                if (string.IsNullOrWhiteSpace(_szerkesztettFelhasznalo.UserName))
+                {
+                    Snackbar.Add("A felhasználónév megadása kötelező.", Severity.Error);
+                    return;
+                }
+
                 _szerkesztettFelhasznalo.EmailConfirmed = true;
                 _szerkesztettFelhasznalo.CegId = _kivalasztottCegId;
 
+                await using var tranzakcio = await Db.Database.BeginTransactionAsync();
                 var result = await UserManager.CreateAsync(_szerkesztettFelhasznalo, _ujJelszo);
-                if (result.Succeeded)
+                if (!result.Succeeded)
                 {
-                    await UserManager.AddToRoleAsync(_szerkesztettFelhasznalo, _kivalasztottSzerepkor);
-
-                    // Automatikusan hozzáadja az elsődleges céget a kapcsolótáblához is
-                    Db.FelhasznaloCegek.Add(new FelhasznaloCeg
-                    {
-                        FelhasznaloId = _szerkesztettFelhasznalo.Id,
-                        CegId = _kivalasztottCegId,
-                        Hozzaadva = DateTime.UtcNow
-                    });
-                    await Db.SaveChangesAsync();
-
-                    Snackbar.Add("Felhasználó sikeresen létrehozva!", Severity.Success);
-                }
-                else
-                {
+                    Db.ChangeTracker.Clear();
                     Snackbar.Add($"Hiba: {string.Join(", ", result.Errors.Select(e => e.Description))}", Severity.Error);
                     return;
                 }
+
+                var roleResult = await UserManager.AddToRoleAsync(_szerkesztettFelhasznalo, _kivalasztottSzerepkor);
+                if (!roleResult.Succeeded)
+                {
+                    Db.ChangeTracker.Clear();
+                    Snackbar.Add($"A felhasználói szerepkör mentése nem sikerült: {string.Join(", ", roleResult.Errors.Select(e => e.Description))}", Severity.Error);
+                    return;
+                }
+
+                var (aiFiok, aiHiba) = await AiFiokLetrehozasaCoreAsync(_szerkesztettFelhasznalo);
+                if (aiFiok is null)
+                {
+                    Db.ChangeTracker.Clear();
+                    Snackbar.Add(aiHiba ?? "Az AI-fiók létrehozása nem sikerült.", Severity.Error);
+                    return;
+                }
+
+                Db.FelhasznaloCegek.Add(new FelhasznaloCeg
+                {
+                    FelhasznaloId = _szerkesztettFelhasznalo.Id,
+                    CegId = _kivalasztottCegId,
+                    Hozzaadva = DateTime.UtcNow
+                });
+                await Db.SaveChangesAsync();
+                await tranzakcio.CommitAsync();
+
+                Snackbar.Add($"Felhasználó létrehozva. Az inaktív AI-fiók neve: {aiFiok.UserName}; külön jelszó beállítása szükséges az aktiváláshoz.", Severity.Success);
             }
             else
             {
@@ -501,9 +794,31 @@
 
                     if (!string.IsNullOrWhiteSpace(_felhasznaloNev) && user.UserName != _felhasznaloNev)
                     {
+                        var aiFiok = await AiFiokLekerdezeseAsync(user);
+                        var eredetiAiNev = aiFiok?.UserName;
+                        if (aiFiok is not null)
+                        {
+                            var aiNameResult = await UserManager.SetUserNameAsync(aiFiok, $"{_felhasznaloNev}.ai");
+                            if (!aiNameResult.Succeeded)
+                            {
+                                Snackbar.Add($"AI-felhasználónév hiba: {string.Join(", ", aiNameResult.Errors.Select(e => e.Description))}", Severity.Error);
+                                return;
+                            }
+                        }
+
                         var setUserNameResult = await UserManager.SetUserNameAsync(user, _felhasznaloNev);
                         if (!setUserNameResult.Succeeded)
                         {
+                            if (aiFiok is not null && !string.IsNullOrWhiteSpace(eredetiAiNev))
+                            {
+                                var restoreResult = await UserManager.SetUserNameAsync(aiFiok, eredetiAiNev);
+                                if (!restoreResult.Succeeded)
+                                {
+                                    Snackbar.Add($"Felhasználónév hiba: {string.Join(", ", setUserNameResult.Errors.Select(e => e.Description))}; az AI-fiók visszaállítása is sikertelen: {string.Join(", ", restoreResult.Errors.Select(e => e.Description))}", Severity.Error);
+                                    return;
+                                }
+                            }
+
                             Snackbar.Add($"Felhasználónév hiba: {string.Join(", ", setUserNameResult.Errors.Select(e => e.Description))}", Severity.Error);
                             return;
                         }
@@ -511,7 +826,28 @@
 
                     if (_isAdmin) user.CegId = _kivalasztottCegId;
 
-                    await UserManager.UpdateAsync(user);
+                    var userUpdateResult = await UserManager.UpdateAsync(user);
+                    if (!userUpdateResult.Succeeded)
+                    {
+                        Snackbar.Add($"Felhasználó mentése nem sikerült: {string.Join(", ", userUpdateResult.Errors.Select(e => e.Description))}", Severity.Error);
+                        return;
+                    }
+
+                    if (!user.Aktiv || eredetiCegId != user.CegId)
+                    {
+                        var aiFiok = await AiFiokLekerdezeseAsync(user);
+                        if (aiFiok is not null && aiFiok.Aktiv)
+                        {
+                            aiFiok.Aktiv = false;
+                            aiFiok.Modositva = DateTime.UtcNow;
+                            var aiUpdateResult = await UserManager.UpdateAsync(aiFiok);
+                            if (!aiUpdateResult.Succeeded)
+                            {
+                                Snackbar.Add($"A felhasználó inaktív vagy cége megváltozott, de az AI-fiók letiltása nem sikerült: {string.Join(", ", aiUpdateResult.Errors.Select(e => e.Description))}", Severity.Error);
+                                return;
+                            }
+                        }
+                    }
 
                     var currentRoles = await UserManager.GetRolesAsync(user);
                     await UserManager.RemoveFromRolesAsync(user, currentRoles);
@@ -566,8 +902,30 @@
     private async Task StatuszValtas(Felhasznalo felhasznalo)
     {
         felhasznalo.Aktiv = !felhasznalo.Aktiv;
-        felhasznalo.Modositva = DateTime.Now;
-        await UserManager.UpdateAsync(felhasznalo);
+        felhasznalo.Modositva = DateTime.UtcNow;
+        var result = await UserManager.UpdateAsync(felhasznalo);
+        if (!result.Succeeded)
+        {
+            felhasznalo.Aktiv = !felhasznalo.Aktiv;
+            Snackbar.Add($"A felhasználó állapotának mentése nem sikerült: {string.Join(", ", result.Errors.Select(error => error.Description))}", Severity.Error);
+            return;
+        }
+
+        if (!felhasznalo.Aktiv)
+        {
+            var aiFiok = await AiFiokLekerdezeseAsync(felhasznalo);
+            if (aiFiok is not null && aiFiok.Aktiv)
+            {
+                aiFiok.Aktiv = false;
+                aiFiok.Modositva = DateTime.UtcNow;
+                var aiResult = await UserManager.UpdateAsync(aiFiok);
+                if (!aiResult.Succeeded)
+                {
+                    Snackbar.Add($"A felhasználó inaktív, de az AI-fiók letiltása nem sikerült: {string.Join(", ", aiResult.Errors.Select(error => error.Description))}", Severity.Error);
+                    return;
+                }
+            }
+        }
         Snackbar.Add($"Felhasználó {(felhasznalo.Aktiv ? "aktiválva" : "deaktiválva")}.", Severity.Info);
     }
 

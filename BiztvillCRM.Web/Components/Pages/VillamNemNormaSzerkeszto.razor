@@ -40,7 +40,7 @@ else
     <MudPaper Class="pa-4 mb-4" Elevation="1">
         <MudGrid>
             <MudItem xs="12" md="6">
-                <MudDatePicker @bind-Date="_meresIdeje" Label="Mérés ideje" />
+                <MudDatePicker @bind-Date="_meresIdeje" Label="Mérés ideje" PickerVariant="PickerVariant.Dialog" />
             </MudItem>
         </MudGrid>
     </MudPaper>
@@ -175,11 +175,6 @@ else
             <MudItem xs="12">
                 <MudTextField @bind-Value="_adatok.MeresKorulmenyeinekLeirasa" Label="A mérés körülményeinek rövid leírása"
                               Lines="4" Variant="Variant.Outlined" />
-            </MudItem>
-            <MudItem xs="12">
-                <MudTextField @bind-Value="_adatok.MertErtekSzabvanySzerint" Label="Milyen szabvány szerint mi a mért érték"
-                              Lines="2" Variant="Variant.Outlined" />
-
             </MudItem>
             <MudItem xs="12" md="6">
                 <MudTextField @bind-Value="_adatok.MertErtek" Label="A mért érték" Variant="Variant.Outlined"
@@ -401,7 +396,7 @@ else
                 </MudSelect>
             </MudItem>
             <MudItem xs="12" md="6">
-                <MudDatePicker @bind-Date="_kovetkezoFelulvizsgalat" Label="A következő villámvédelmi felülvizsgálat időpontja" DateFormat="yyyy.MM.dd" />
+                <MudDatePicker @bind-Date="_kovetkezoFelulvizsgalat" Label="A következő villámvédelmi felülvizsgálat időpontja" DateFormat="yyyy.MM.dd" PickerVariant="PickerVariant.Dialog" />
             </MudItem>
         </MudGrid>
     </MudPaper>
@@ -610,9 +605,9 @@ else
                         await MeresService.UpdateAsync(meres);
                         _marMentveVolt = true;
                     }
-                    catch
+                    catch (Exception ex)
                     {
-                        // ha a mentés nem sikerül, a felhasználó később manuálisan menti
+                        Snackbar.Add($"Az átvett jegyzőkönyvadatok automatikus mentése sikertelen: {ex.Message}", Severity.Error);
                     }
                 }
 
@@ -958,6 +953,7 @@ else
                 if (meres != null)
                 {
                     meres.VillamNemNormaAdatokJson = System.Text.Json.JsonSerializer.Serialize(_adatok);
+                    meres.KovetkezoDatum = _kovetkezoFelulvizsgalat;
                     await MeresService.UpdateAsync(meres);
                     _marMentveVolt = true;
                     Snackbar.Add("Adatok elmentve.", Severity.Success);
@@ -991,6 +987,7 @@ else
                 if (meres != null)
                 {
                     meres.VillamNemNormaAdatokJson = System.Text.Json.JsonSerializer.Serialize(_adatok);
+                    meres.KovetkezoDatum = _kovetkezoFelulvizsgalat;
                     await MeresService.UpdateAsync(meres);
                     _marMentveVolt = true;
                 }

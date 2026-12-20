@@ -1,3 +1,4 @@
+using System.Data;
 using BiztvillCRM.Data;
 using BiztvillCRM.Services.Interfaces;
 using BiztvillCRM.Shared.Enums;
@@ -12,12 +13,83 @@ public class MeresService : IMeresService
     private readonly IDbContextFactory<CrmDbContext> _contextFactory;
     private readonly ITenantService _tenantService;
     private readonly IMunkaszamService _munkaszamService;
+    private readonly MeresVerzioRogzito _verzioRogzito;
 
-    public MeresService(IDbContextFactory<CrmDbContext> contextFactory, ITenantService tenantService, IMunkaszamService munkaszamService)
+    public MeresService(IDbContextFactory<CrmDbContext> contextFactory, ITenantService tenantService,
+        IMunkaszamService munkaszamService, MeresVerzioRogzito verzioRogzito)
     {
         _contextFactory = contextFactory;
         _tenantService = tenantService;
         _munkaszamService = munkaszamService;
+        _verzioRogzito = verzioRogzito;
+    }
+
+    private async Task RogzitLezartAllapototModositasElottAsync(CrmDbContext context, Meres meres)
+    {
+        var foMeresId = await context.MellekletJegyzokonyvek.AsNoTracking()
+            .Where(m => m.MellekletMeresId == meres.Id)
+            .Select(m => (int?)m.MeresId)
+            .SingleOrDefaultAsync();
+        var meresPillanatkepe = foMeresId.HasValue
+            ? await context.Meresek.AsNoTracking().SingleAsync(m => m.Id == foMeresId.Value)
+            : meres;
+        if (meresPillanatkepe.MeresStatusz != MeresStatusz.Elvegezve) return;
+
+        var userId = _tenantService.GetCurrentUserId();
+        if (string.IsNullOrWhiteSpace(userId))
+            throw new UnauthorizedAccessException("Lezárt mérés verziózásához bejelentkezett felhasználó szükséges.");
+        var cegId = await context.Ugyfelek.Where(u => u.Id == meresPillanatkepe.UgyfelId).Select(u => u.CegId).SingleOrDefaultAsync();
+        if (cegId <= 0) throw new InvalidOperationException("A mérés ügyfele nem található.");
+        if (!_tenantService.IsInRole(FelhasznaloSzerepkor.Admin) &&
+            !(await _tenantService.GetElerhhetoCegIdsAsync()).Contains(cegId))
+            throw new UnauthorizedAccessException("Nincs jogosultsága a lezárt mérés verziózásához.");
+
+        await _verzioRogzito.RogzitAsync(context, meresPillanatkepe.Id, cegId, userId);
+    }
+
+    private async Task UgyfelEsTelephelyValtasAsync(CrmDbContext context, Meres meres, int? ugyfelId, int? telephelyId)
+    {
+        if (ugyfelId is null && telephelyId is null) return;
+        if (ugyfelId is null || telephelyId is null || ugyfelId <= 0 || telephelyId <= 0)
+            throw new InvalidOperationException("Érvényes ügyfél és telephely szükséges.");
+        if (meres.UgyfelId == ugyfelId && meres.TelephelyId == telephelyId) return;
+
+        var celUgyfel = await context.Ugyfelek.AsNoTracking().SingleOrDefaultAsync(u => u.Id == ugyfelId)
+            ?? throw new InvalidOperationException("A kiválasztott ügyfél nem található.");
+        if (!_tenantService.IsInRole(FelhasznaloSzerepkor.Admin))
+        {
+            var eredetiCegId = await context.Ugyfelek.Where(u => u.Id == meres.UgyfelId).Select(u => (int?)u.CegId).SingleOrDefaultAsync();
+            var elerhetoCegek = await _tenantService.GetElerhhetoCegIdsAsync();
+            if (!eredetiCegId.HasValue || !elerhetoCegek.Contains(eredetiCegId.Value) || !elerhetoCegek.Contains(celUgyfel.CegId))
+                throw new UnauthorizedAccessException("Nincs jogosultsága a mérés vagy a kiválasztott ügyfél módosításához.");
+        }
+        if (!await context.Telephelyek.AnyAsync(t => t.Id == telephelyId && t.UgyfelId == ugyfelId))
+            throw new InvalidOperationException("A telephely nem tartozik a kiválasztott ügyfélhez.");
+        if (await context.MellekletJegyzokonyvek.AnyAsync(m => m.MellekletMeresId == meres.Id))
+            throw new InvalidOperationException("A melléklet telephelyét a főmérésen kell módosítani.");
+
+        var mellekletek = await context.MellekletJegyzokonyvek
+            .Include(m => m.MellekletMeres).Where(m => m.MeresId == meres.Id).ToListAsync();
+        var kapcsolt = mellekletek.Where(m => m.MellekletMeresId.HasValue).ToList();
+        var ids = kapcsolt.Select(m => m.MellekletMeresId!.Value).ToList();
+        if (ids.Contains(meres.Id) || ids.Distinct().Count() != ids.Count ||
+            kapcsolt.Any(m => m.MellekletMeres is null || m.MellekletMeres.UgyfelId != meres.UgyfelId || m.MellekletMeres.TelephelyId != meres.TelephelyId) ||
+            await context.MellekletJegyzokonyvek.AnyAsync(m => ids.Contains(m.MeresId) ||
+                (m.MeresId != meres.Id && m.MellekletMeresId.HasValue && ids.Contains(m.MellekletMeresId.Value))))
+            throw new InvalidOperationException("A mellékletek kapcsolatai nem egyértelműek vagy eltérnek a főmérés ügyfelétől, telephelyétől. A kapcsolatok rendezése szükséges.");
+
+        var most = DateTime.UtcNow;
+        foreach (var melleklet in kapcsolt)
+        {
+            var gyermek = melleklet.MellekletMeres!;
+            gyermek.UgyfelId = ugyfelId.Value;
+            gyermek.TelephelyId = telephelyId.Value;
+            gyermek.HelyisegId = null;
+            gyermek.Modositva = most;
+        }
+        meres.UgyfelId = ugyfelId.Value;
+        meres.TelephelyId = telephelyId.Value;
+        meres.HelyisegId = null;
     }
 
     public async Task<List<Meres>> GetAllAsync(bool includeInaktivak = false)
@@ -136,6 +208,7 @@ public class MeresService : IMeresService
     public async Task<Meres> UpdateAsync(Meres meres)
     {
         await using var context = await _contextFactory.CreateDbContextAsync();
+        await using var transaction = await context.Database.BeginTransactionAsync(IsolationLevel.Serializable);
 
         var existing = await context.Meresek
             .Include(m => m.Ugyfel)
@@ -149,8 +222,14 @@ public class MeresService : IMeresService
                 throw new UnauthorizedAccessException("Nincs jogosultsága a mérés módosításához.");
         }
 
-        existing.UgyfelId = meres.UgyfelId;
-        existing.TelephelyId = meres.TelephelyId;
+        if (AiEllenorzesSzukseges(existing.JegyzokonyvAdatokJson) && meres.MeresTipusId != existing.MeresTipusId)
+            throw new InvalidOperationException("Az AI-adatok ellenőrzéséig a mérés típusa nem módosítható.");
+        if (AiEllenorzesSzukseges(existing.JegyzokonyvAdatokJson) &&
+            (meres.MeresStatusz == MeresStatusz.Elvegezve || !string.IsNullOrWhiteSpace(meres.Eredmeny)))
+            throw new InvalidOperationException("Az AI mérési adatokat a mérés szerkesztőjében előbb ellenőrizni kell.");
+
+        await RogzitLezartAllapototModositasElottAsync(context, existing);
+        await UgyfelEsTelephelyValtasAsync(context, existing, meres.UgyfelId, meres.TelephelyId);
         existing.MeresTipusId = meres.MeresTipusId;
         existing.Datum = meres.Datum;
         existing.KovetkezoDatum = meres.KovetkezoDatum;
@@ -162,25 +241,34 @@ public class MeresService : IMeresService
         // hogy egy hianyosan feltoltott (pl. listabol nyitott szerkesztesi) Meres peldany ne torolje
         // veletlenul a korabban mentett jegyzokonyv-/VVN-NEM adatokat.
         if (!string.IsNullOrWhiteSpace(meres.JegyzokonyvAdatokJson))
+        {
+            if (AiEllenorzesSzukseges(existing.JegyzokonyvAdatokJson) && !AiEllenorzesSzukseges(meres.JegyzokonyvAdatokJson))
+                throw new InvalidOperationException("Az AI-adatok ellenőrzését a mérés szerkesztőjében kell elvégezni.");
             existing.JegyzokonyvAdatokJson = meres.JegyzokonyvAdatokJson;
+        }
         if (!string.IsNullOrWhiteSpace(meres.VillamNemNormaAdatokJson))
             existing.VillamNemNormaAdatokJson = meres.VillamNemNormaAdatokJson;
         existing.KulsoJegyzokonyvPaths = meres.KulsoJegyzokonyvPaths;
         existing.Modositva = DateTime.UtcNow;
 
         await context.SaveChangesAsync();
+        await transaction.CommitAsync();
         return existing;
     }
 
     public async Task DeleteAsync(int id)
     {
         await using var context = await _contextFactory.CreateDbContextAsync();
+        await using var transaction = await context.Database.BeginTransactionAsync(IsolationLevel.Serializable);
 
         var meres = await context.Meresek
             .Include(m => m.Ugyfel)
             .FirstOrDefaultAsync(m => m.Id == id);
 
         if (meres is null) return;
+        var mellekletMeres = await context.MellekletJegyzokonyvek.AnyAsync(m => m.MellekletMeresId == id);
+        if (!mellekletMeres && meres.MeresStatusz == MeresStatusz.Elvegezve)
+            throw new InvalidOperationException("Lezárt mérés nem törölhető. Készítsen új mérési verziót.");
 
         if (!_tenantService.IsInRole(FelhasznaloSzerepkor.Admin))
         {
@@ -189,6 +277,10 @@ public class MeresService : IMeresService
                 throw new UnauthorizedAccessException("Nincs jogosultsága a mérés törléséhez.");
         }
 
+        if (!mellekletMeres && await context.MeresVerziok.AnyAsync(v => v.MeresId == id))
+            throw new InvalidOperationException("Archivált mérés nem törölhető; a korábbi verziók megőrzése kötelező.");
+
+        await RogzitLezartAllapototModositasElottAsync(context, meres);
         var mellekletHivatkozas = await context.MellekletJegyzokonyvek
             .Where(m => m.MellekletMeresId == id)
             .ToListAsync();
@@ -205,6 +297,7 @@ public class MeresService : IMeresService
 
         context.Meresek.Remove(meres);
         await context.SaveChangesAsync();
+        await transaction.CommitAsync();
     }
 
     public async Task<JegyzokonyvAdatok?> BetoltJegyzokonyvAdatokAsync(int meresId)
@@ -218,45 +311,76 @@ public class MeresService : IMeresService
         return JsonSerializer.Deserialize<JegyzokonyvAdatok>(meres.JegyzokonyvAdatokJson);
     }
 
-    public async Task MentesJegyzokonyvAdatokkalAsync(int meresId, JegyzokonyvAdatok adatok)
+    public async Task MentesJegyzokonyvAdatokkalAsync(int meresId, JegyzokonyvAdatok adatok, int? ugyfelId = null, int? telephelyId = null)
     {
         await using var context = await _contextFactory.CreateDbContextAsync();
-        
+        await using var transaction = await context.Database.BeginTransactionAsync(IsolationLevel.Serializable);
+
         var meres = await context.Meresek.FindAsync(meresId);
         if (meres != null)
         {
+            if (AiEllenorzesSzukseges(meres.JegyzokonyvAdatokJson) && !adatok.AiMeresiAdatokEllenorzeseSzukseges)
+                throw new InvalidOperationException("Az AI-adatok ellenőrzését a mérés szerkesztőjében kell elvégezni.");
+            await RogzitLezartAllapototModositasElottAsync(context, meres);
+            await UgyfelEsTelephelyValtasAsync(context, meres, ugyfelId, telephelyId);
             meres.JegyzokonyvAdatokJson = JsonSerializer.Serialize(adatok);
             await context.SaveChangesAsync();
+            await transaction.CommitAsync();
         }
     }
+
+    private static bool AiEllenorzesSzukseges(string? json) => !string.IsNullOrWhiteSpace(json) &&
+        json.Contains(nameof(JegyzokonyvAdatok.AiMeresiAdatokEllenorzeseSzukseges), StringComparison.OrdinalIgnoreCase) &&
+        JsonSerializer.Deserialize<JegyzokonyvAdatok>(json, new JsonSerializerOptions { PropertyNameCaseInsensitive = true })?.AiMeresiAdatokEllenorzeseSzukseges == true;
 
     public async Task StatuszFrissitesAsync(int meresId, MeresStatusz statusz, string? eredmeny)
     {
         await using var context = await _contextFactory.CreateDbContextAsync();
+        await using var transaction = await context.Database.BeginTransactionAsync(IsolationLevel.Serializable);
 
         var meres = await context.Meresek.FindAsync(meresId);
         if (meres != null)
         {
+            if (AiEllenorzesSzukseges(meres.JegyzokonyvAdatokJson) && (statusz == MeresStatusz.Elvegezve || !string.IsNullOrWhiteSpace(eredmeny)))
+                throw new InvalidOperationException("Az AI mérési adatokat a mérés szerkesztőjében előbb ellenőrizni kell.");
+            await RogzitLezartAllapototModositasElottAsync(context, meres);
             meres.MeresStatusz = statusz;
             meres.Eredmeny = eredmeny;
             meres.Modositva = DateTime.UtcNow;
             await context.SaveChangesAsync();
+            await transaction.CommitAsync();
         }
     }
 
-    public async Task MentesJegyzokonyvAdatokkalEsStatuszAsync(
-        int meresId, JegyzokonyvAdatok adatok, MeresStatusz statusz, string? eredmeny)
+    public Task MentesJegyzokonyvAdatokkalEsStatuszAsync(
+        int meresId, JegyzokonyvAdatok adatok, MeresStatusz statusz, string? eredmeny, int? ugyfelId = null, int? telephelyId = null) =>
+        MentesStatusszalAsync(meresId, adatok, statusz, eredmeny, false, ugyfelId, telephelyId);
+
+    public Task EllenorzottAiMeresMenteseAsync(
+        int meresId, JegyzokonyvAdatok adatok, MeresStatusz statusz, string? eredmeny) =>
+        MentesStatusszalAsync(meresId, adatok, statusz, eredmeny, true, null, null);
+
+    private async Task MentesStatusszalAsync(
+        int meresId, JegyzokonyvAdatok adatok, MeresStatusz statusz, string? eredmeny, bool aiEllenorzott, int? ugyfelId, int? telephelyId)
     {
         await using var context = await _contextFactory.CreateDbContextAsync();
+        await using var transaction = await context.Database.BeginTransactionAsync(IsolationLevel.Serializable);
 
         var meres = await context.Meresek.FindAsync(meresId);
         if (meres != null)
         {
+            if (AiEllenorzesSzukseges(meres.JegyzokonyvAdatokJson) && !adatok.AiMeresiAdatokEllenorzeseSzukseges && !aiEllenorzott)
+                throw new InvalidOperationException("Az AI-adatok ellenőrzését a mérés szerkesztőjében kell elvégezni.");
+            if (adatok.AiMeresiAdatokEllenorzeseSzukseges && (statusz == MeresStatusz.Elvegezve || !string.IsNullOrWhiteSpace(eredmeny)))
+                throw new InvalidOperationException("Az AI mérési adatokat előbb ellenőrizni kell.");
+            await RogzitLezartAllapototModositasElottAsync(context, meres);
+            await UgyfelEsTelephelyValtasAsync(context, meres, ugyfelId, telephelyId);
             meres.JegyzokonyvAdatokJson = JsonSerializer.Serialize(adatok);
             meres.MeresStatusz = statusz;
             meres.Eredmeny = eredmeny;
             meres.Modositva = DateTime.UtcNow;
             await context.SaveChangesAsync();
+            await transaction.CommitAsync();
         }
     }
 
@@ -292,26 +416,32 @@ public class MeresService : IMeresService
     public async Task InaktivvaTesz(int meresId)
     {
         await using var context = await _contextFactory.CreateDbContextAsync();
+        await using var transaction = await context.Database.BeginTransactionAsync(IsolationLevel.Serializable);
 
         var meres = await context.Meresek.FindAsync(meresId);
         if (meres != null)
         {
+            await RogzitLezartAllapototModositasElottAsync(context, meres);
             meres.Aktiv = false;
             meres.Modositva = DateTime.UtcNow;
             await context.SaveChangesAsync();
+            await transaction.CommitAsync();
         }
     }
 
     public async Task AktivAllapotValtasAsync(int meresId, bool aktiv)
     {
         await using var context = await _contextFactory.CreateDbContextAsync();
+        await using var transaction = await context.Database.BeginTransactionAsync(IsolationLevel.Serializable);
 
         var meres = await context.Meresek.FindAsync(meresId);
         if (meres != null)
         {
+            await RogzitLezartAllapototModositasElottAsync(context, meres);
             meres.Aktiv = aktiv;
             meres.Modositva = DateTime.UtcNow;
             await context.SaveChangesAsync();
+            await transaction.CommitAsync();
         }
     }
 
@@ -474,35 +604,63 @@ public class MeresService : IMeresService
         return tag;
     }
 
+    private async Task RogzitTaggalErintettLezartMereseketAsync(CrmDbContext context, int tagId)
+    {
+        var erintettMeresIds = await context.Meresek
+            .Where(m => m.MeresStatusz == MeresStatusz.Elvegezve && m.Tagek.Any(t => t.Id == tagId))
+            .Select(m => m.Id)
+            .ToListAsync();
+        var kapcsolatok = await context.MellekletJegyzokonyvek
+            .Where(m => m.MellekletMeresId.HasValue && erintettMeresIds.Contains(m.MellekletMeresId.Value))
+            .Select(m => new { MellekletMeresId = m.MellekletMeresId!.Value, m.MeresId })
+            .ToListAsync();
+        var kapcsoltMeresIds = kapcsolatok.Select(k => k.MellekletMeresId).ToHashSet();
+        var archivaltMeresIds = erintettMeresIds.Except(kapcsoltMeresIds)
+            .Concat(kapcsolatok.Select(k => k.MeresId)).Distinct();
+        foreach (var meresId in archivaltMeresIds)
+        {
+            var meres = await context.Meresek.Include(m => m.Tagek).SingleAsync(m => m.Id == meresId);
+            await RogzitLezartAllapototModositasElottAsync(context, meres);
+        }
+    }
+
     public async Task UpdateTagAsync(MeresTag tag)
     {
         await using var context = await _contextFactory.CreateDbContextAsync();
+        await using var transaction = await context.Database.BeginTransactionAsync(IsolationLevel.Serializable);
         var existing = await context.MeresTagek.FindAsync(tag.Id)
             ?? throw new InvalidOperationException("Tag nem található.");
+        await RogzitTaggalErintettLezartMereseketAsync(context, tag.Id);
         existing.Nev = tag.Nev;
         existing.Szin = tag.Szin;
         await context.SaveChangesAsync();
+        await transaction.CommitAsync();
     }
 
     public async Task DeleteTagAsync(int id)
     {
         await using var context = await _contextFactory.CreateDbContextAsync();
+        await using var transaction = await context.Database.BeginTransactionAsync(IsolationLevel.Serializable);
         var tag = await context.MeresTagek.FindAsync(id);
         if (tag is not null)
         {
+            await RogzitTaggalErintettLezartMereseketAsync(context, id);
             context.MeresTagek.Remove(tag);
             await context.SaveChangesAsync();
+            await transaction.CommitAsync();
         }
     }
 
     public async Task SetTagekAsync(int meresId, List<int> tagIds)
     {
         await using var context = await _contextFactory.CreateDbContextAsync();
+        await using var transaction = await context.Database.BeginTransactionAsync(IsolationLevel.Serializable);
         var meres = await context.Meresek
             .Include(m => m.Tagek)
             .FirstOrDefaultAsync(m => m.Id == meresId)
             ?? throw new InvalidOperationException("Mérés nem található.");
 
+        await RogzitLezartAllapototModositasElottAsync(context, meres);
         meres.Tagek.Clear();
 
         if (tagIds.Count > 0)
@@ -515,5 +673,6 @@ public class MeresService : IMeresService
         }
 
         await context.SaveChangesAsync();
+        await transaction.CommitAsync();
     }
 }

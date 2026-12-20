@@ -47,7 +47,7 @@ public class Meres
 
     /// <summary>
     /// Régi, nem a szoftverrel kiállított (külsőleg feltöltött) jegyzőkönyvek fájlútvonalainak JSON listája.
-    /// Pl. PDF, Word, Excel formátumú korábbi mérési jegyzőkönyvek mellékletként.
+    /// Pl. PDF vagy Excel formátumú korábbi mérési jegyzőkönyvek mellékletként.
     /// </summary>
     public string? KulsoJegyzokonyvPaths { get; set; }
 

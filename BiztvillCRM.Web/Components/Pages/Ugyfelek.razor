@@ -52,23 +52,28 @@
                 <Columns>
             <TemplateColumn Title="Név" Sortable="true" SortBy="@(u => u.Nev ?? "")" Sticky="true" StickyLeft="true">
                 <CellTemplate>
-                    <div>
-                        <div style="font-weight: 500;">@(context.Item.Nev ?? "-")</div>
-                        @if (_elerhetoCegek.Count > 1)
-                        {
-                            var szin = GetCegSzin(context.Item.CegId);
-                            var rovidites = GetCegRovidites(context.Item.CegId);
-                            var cegNev = GetCegNev(context.Item.CegId);
-                            <MudTooltip Text="@cegNev" Placement="Placement.Right">
-                                <MudChip T="string"
-                                         Size="Size.Small"
-                                         Style="@($"background-color:{szin}; color:white; font-weight:600; font-size:10px; height:16px; margin-top:2px;")"
-                                         Label="true">
-                                    @rovidites
-                                </MudChip>
-                            </MudTooltip>
-                        }
-                    </div>
+                    <MudStack Row="true" AlignItems="AlignItems.Center" Spacing="1">
+                        <MudIconButton Icon="@(_nyitottUgyfelIds.Contains(context.Item.Id) ? Icons.Material.Filled.ExpandLess : Icons.Material.Filled.ExpandMore)"
+                                       Size="Size.Small"
+                                       Color="Color.Primary"
+                                       OnClick="() => UgyfelTelephelyekValtasa(context.Item.Id)"
+                                       aria-label="Telephelyek megjelenítése" />
+                        <MudText Typo="Typo.body2" Style="font-weight:500; white-space:nowrap;">@(context.Item.Nev ?? "-")</MudText>
+                    </MudStack>
+                    @if (_elerhetoCegek.Count > 1)
+                    {
+                        var szin = GetCegSzin(context.Item.CegId);
+                        var rovidites = GetCegRovidites(context.Item.CegId);
+                        var cegNev = GetCegNev(context.Item.CegId);
+                        <MudTooltip Text="@cegNev" Placement="Placement.Right">
+                            <MudChip T="string"
+                                     Size="Size.Small"
+                                     Style="@($"background-color:{szin}; color:white; font-weight:600; font-size:10px; height:16px; margin-top:2px;")"
+                                     Label="true">
+                                @rovidites
+                            </MudChip>
+                        </MudTooltip>
+                    }
                 </CellTemplate>
             </TemplateColumn>
             <PropertyColumn Property="u => u.Adoszam" Title="Adószám" />
@@ -108,6 +113,67 @@
                 </CellTemplate>
             </TemplateColumn>
         </Columns>
+        <ChildRowContent>
+            @if (_nyitottUgyfelIds.Contains(context.Item.Id))
+            {
+                @if (context.Item.Telephelyek.Count == 0)
+                {
+                    <MudTr>
+                        <MudTd ColSpan="6" Style="padding-left:56px;">
+                            <MudText Typo="Typo.caption" Color="Color.Secondary">Nincs telephely</MudText>
+                        </MudTd>
+                        <MudTd>
+                            <MudButton Variant="Variant.Text" Color="Color.Primary" Size="Size.Small"
+                                       StartIcon="@Icons.Material.Filled.Add"
+                                       OnClick="() => TelephelyUjatMegnyitasa(context.Item)">
+                                Új telephely
+                            </MudButton>
+                        </MudTd>
+                    </MudTr>
+                }
+                @foreach (var telephely in context.Item.Telephelyek.OrderBy(t => t.Nev))
+                {
+                    <MudTr>
+                        <MudTd ColSpan="6" Style="padding-left:56px;">
+                            <MudStack Row="true" AlignItems="AlignItems.Center" Spacing="2">
+                                <MudText Typo="Typo.body2" Style="font-weight:500;">@telephely.Nev</MudText>
+                                @if (!string.IsNullOrWhiteSpace(telephely.Cim))
+                                {
+                                    <MudText Typo="Typo.caption" Color="Color.Secondary">@telephely.Cim</MudText>
+                                }
+                            </MudStack>
+                        </MudTd>
+                        <MudTd>
+                            <MudStack Row="true" Spacing="1">
+                                <MudIconButton Icon="@Icons.Material.Filled.Edit"
+                                               Color="Color.Primary"
+                                               Size="Size.Small"
+                                               OnClick="() => TelephelySzerkesztesMegnyitasa(context.Item, telephely)"
+                                               aria-label="Telephely módosítása" />
+                                <MudIconButton Icon="@Icons.Material.Filled.Delete"
+                                               Color="Color.Error"
+                                               Size="Size.Small"
+                                               OnClick="() => TelephelyTorlesMegerosites(context.Item, telephely)"
+                                               aria-label="Telephely törlése" />
+                            </MudStack>
+                        </MudTd>
+                    </MudTr>
+                }
+                @if (context.Item.Telephelyek.Count > 0)
+                {
+                    <MudTr>
+                        <MudTd ColSpan="6" Style="padding-left:56px;">
+                            <MudButton Variant="Variant.Text" Color="Color.Primary" Size="Size.Small"
+                                       StartIcon="@Icons.Material.Filled.Add"
+                                       OnClick="() => TelephelyUjatMegnyitasa(context.Item)">
+                                Új telephely
+                            </MudButton>
+                        </MudTd>
+                        <MudTd />
+                    </MudTr>
+                }
+            }
+        </ChildRowContent>
         <NoRecordsContent>
             <MudText>Nincs megjeleníthető ügyfél.</MudText>
         </NoRecordsContent>
@@ -216,10 +282,10 @@
     </DialogActions>
 </MudDialog>
 
-<!-- Telephely hozzáadása dialógus -->
+<!-- Telephely hozzáadása / szerkesztése dialógus -->
 <MudDialog @bind-Visible="_telephelyDialogNyitva" Options="_dialogOptions">
     <TitleContent>
-        <MudText Typo="Typo.h6">Új telephely hozzáadása</MudText>
+        <MudText Typo="Typo.h6">@(_ujTelephely?.Id > 0 ? "Telephely szerkesztése" : "Új telephely")</MudText>
     </TitleContent>
     <DialogContent>
         @if (_ujTelephely is not null)
@@ -332,6 +398,7 @@
     private bool _telephelyDialogNyitva = false;
     private Telephely? _ujTelephely;
     private int _kivalasztottCegId;
+    private readonly HashSet<int> _nyitottUgyfelIds = new();
 
     private List<UgyfelCsoport> _csoportok = new();
     private int _kivalasztottCsoportId;
@@ -622,6 +689,47 @@
         }
     }
 
+    private void UgyfelTelephelyekValtasa(int ugyfelId)
+    {
+        if (_nyitottUgyfelIds.Contains(ugyfelId))
+        {
+            _nyitottUgyfelIds.Clear();
+        }
+        else
+        {
+            _nyitottUgyfelIds.Clear();
+            _nyitottUgyfelIds.Add(ugyfelId);
+        }
+    }
+
+    private void TelephelyUjatMegnyitasa(Ugyfel ugyfel)
+    {
+        _ujTelephely = new Telephely
+        {
+            UgyfelId = ugyfel.Id,
+            Aktiv = true
+        };
+        _telephelyDialogNyitva = true;
+    }
+
+    private void TelephelySzerkesztesMegnyitasa(Ugyfel ugyfel, Telephely telephely)
+    {
+        _ujTelephely = new Telephely
+        {
+            Id = telephely.Id,
+            Nev = telephely.Nev,
+            Cim = telephely.Cim,
+            UgyfelId = ugyfel.Id,
+            Kapcsolattarto = telephely.Kapcsolattarto,
+            Telefon = telephely.Telefon,
+            Email = telephely.Email,
+            Aktiv = telephely.Aktiv,
+            Letrehozva = telephely.Letrehozva,
+            Modositva = telephely.Modositva
+        };
+        _telephelyDialogNyitva = true;
+    }
+
     private async Task TelephelyMentesAsync()
     {
         if (_ujTelephely is null || string.IsNullOrWhiteSpace(_ujTelephely.Nev))
@@ -632,8 +740,17 @@
 
         try
         {
-            await TelephelyService.CreateAsync(_ujTelephely);
-            Snackbar.Add("Telephely sikeresen létrehozva!", Severity.Success);
+            if (_ujTelephely.Id == 0)
+            {
+                await TelephelyService.CreateAsync(_ujTelephely);
+                Snackbar.Add("Telephely sikeresen létrehozva!", Severity.Success);
+            }
+            else
+            {
+                await TelephelyService.UpdateAsync(_ujTelephely);
+                Snackbar.Add("Telephely sikeresen módosítva!", Severity.Success);
+            }
+
             _telephelyDialogNyitva = false;
             _ujTelephely = null;
             await BetoltesAsync();
@@ -641,6 +758,28 @@
         catch (Exception ex)
         {
             Snackbar.Add($"Hiba: {ex.Message}", Severity.Error);
+        }
+    }
+
+    private async Task TelephelyTorlesMegerosites(Ugyfel ugyfel, Telephely telephely)
+    {
+        var result = await DialogService.ShowMessageBox(
+            "Telephely törlése",
+            $"Biztosan törölni szeretné a(z) \"{telephely.Nev}\" telephelyet a(z) \"{ugyfel.Nev}\" ügyféltől?",
+            yesText: "Törlés",
+            cancelText: "Mégse");
+
+        if (result != true) return;
+
+        try
+        {
+            await TelephelyService.DeleteAsync(telephely.Id);
+            Snackbar.Add("Telephely sikeresen törölve!", Severity.Success);
+            await BetoltesAsync();
+        }
+        catch (Exception ex)
+        {
+            Snackbar.Add($"Hiba a telephely törlésekor: {ex.Message}", Severity.Error);
         }
     }
 

@@ -7,6 +7,7 @@ namespace BiztvillCRM.Shared.Enums
         Felhasznalo,
         Megtekinto,
         Vendeg,
-        Uzemelteto
+        Uzemelteto,
+        Ai
     }
 }

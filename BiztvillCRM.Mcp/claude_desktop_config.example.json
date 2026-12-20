@@ -1,0 +1,15 @@
+{
+  "mcpServers": {
+    "biztvillcrm": {
+      "command": "node",
+      "args": [
+        "C:\\absolute\\path\\to\\CRM_WEB\\BiztvillCRM.Mcp\\src\\index.js"
+      ],
+      "env": {
+        "CRM_API_URL": "https://biztvillcrmweb20260327201621-fqduhxh2e8b0fbdf.westeurope-01.azurewebsites.net/",
+        "CRM_AI_USERNAME": "vagoadam.ai",
+        "CRM_AI_PASSWORD": "qqahheAd_4&^hu9flBtjaWNc"
+      }
+    }
+  }
+}

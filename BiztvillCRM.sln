@@ -1,7 +1,7 @@
 ﻿
 Microsoft Visual Studio Solution File, Format Version 12.00
-# Visual Studio Version 17
-VisualStudioVersion = 17.8.0
+# Visual Studio Version 18
+VisualStudioVersion = 18.13.12514.329 stable
 MinimumVisualStudioVersion = 10.0.40219.1
 Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "BiztvillCRM.Web", "BiztvillCRM.Web\BiztvillCRM.Web.csproj", "{A1B2C3D4-1111-2222-3333-444455556666}"
 EndProject
@@ -14,6 +14,8 @@ EndProject
 Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "BiztvillCRM.Services", "BiztvillCRM.Services\BiztvillCRM.Services.csproj", "{A1B2C3D4-1111-2222-3333-44445555AAAA}"
 EndProject
 Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "BiztvillCRM.Mobile", "BiztvillCRM.Mobile\BiztvillCRM.Mobile.csproj", "{780925F2-0912-4448-9240-B6A6D432325B}"
+EndProject
+Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "BiztvillCRM.Web.Tests", "BiztvillCRM.Web.Tests\BiztvillCRM.Web.Tests.csproj", "{65A9D870-72AD-48EE-A391-3CCCD510FD4D}"
 EndProject
 Global
 	GlobalSection(SolutionConfigurationPlatforms) = preSolution
@@ -97,6 +99,18 @@ Global
 		{780925F2-0912-4448-9240-B6A6D432325B}.Release|x64.Build.0 = Release|Any CPU
 		{780925F2-0912-4448-9240-B6A6D432325B}.Release|x86.ActiveCfg = Release|Any CPU
 		{780925F2-0912-4448-9240-B6A6D432325B}.Release|x86.Build.0 = Release|Any CPU
+		{65A9D870-72AD-48EE-A391-3CCCD510FD4D}.Debug|Any CPU.ActiveCfg = Debug|Any CPU
+		{65A9D870-72AD-48EE-A391-3CCCD510FD4D}.Debug|Any CPU.Build.0 = Debug|Any CPU
+		{65A9D870-72AD-48EE-A391-3CCCD510FD4D}.Debug|x64.ActiveCfg = Debug|Any CPU
+		{65A9D870-72AD-48EE-A391-3CCCD510FD4D}.Debug|x64.Build.0 = Debug|Any CPU
+		{65A9D870-72AD-48EE-A391-3CCCD510FD4D}.Debug|x86.ActiveCfg = Debug|Any CPU
+		{65A9D870-72AD-48EE-A391-3CCCD510FD4D}.Debug|x86.Build.0 = Debug|Any CPU
+		{65A9D870-72AD-48EE-A391-3CCCD510FD4D}.Release|Any CPU.ActiveCfg = Release|Any CPU
+		{65A9D870-72AD-48EE-A391-3CCCD510FD4D}.Release|Any CPU.Build.0 = Release|Any CPU
+		{65A9D870-72AD-48EE-A391-3CCCD510FD4D}.Release|x64.ActiveCfg = Release|Any CPU
+		{65A9D870-72AD-48EE-A391-3CCCD510FD4D}.Release|x64.Build.0 = Release|Any CPU
+		{65A9D870-72AD-48EE-A391-3CCCD510FD4D}.Release|x86.ActiveCfg = Release|Any CPU
+		{65A9D870-72AD-48EE-A391-3CCCD510FD4D}.Release|x86.Build.0 = Release|Any CPU
 	EndGlobalSection
 	GlobalSection(SolutionProperties) = preSolution
 		HideSolutionNode = FALSE

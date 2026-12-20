@@ -13,7 +13,7 @@
                 <MudTextField @bind-Value="_adatok.VizsgalatHelye" Label="Vizsgálat helye" Immediate="true" />
             </MudItem>
             <MudItem xs="12" md="6">
-                <MudDatePicker @bind-Date="_vizsgalatIdeje" Label="Vizsgálat ideje" />
+                <MudDatePicker @bind-Date="_vizsgalatIdeje" Label="Vizsgálat ideje" PickerVariant="PickerVariant.Dialog" />
             </MudItem>
             <MudItem xs="12" md="6">
                 <MudTextField @bind-Value="_adatok.JelenlevokNevCeg" Label="Jelen vannak (név, cég)" Immediate="true" />

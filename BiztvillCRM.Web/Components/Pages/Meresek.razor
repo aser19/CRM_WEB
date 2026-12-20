@@ -12,11 +12,11 @@
 @inject IDialogService DialogService
 @inject ISnackbar Snackbar
 @inject IJegyzokonyvPdfService JegyzokonyvPdfService
-@inject IJegyzokonyvWordService JegyzokonyvWordService
 @inject IHordozhatoPdfService HordozhatoPdfService
 @inject IRbPdfService RbPdfService
 @inject IHvmPdfService HvmPdfService
 @inject IAvkPdfService AvkPdfService
+@inject ISzigetelesPdfService SzigetelesPdfService
 @inject IEgyMeresPdfService EgyMeresPdfService
 @inject IVbfPdfService VbfPdfService
 @inject IVillamNemNormaPdfService VillamNemNormaPdfService
@@ -209,12 +209,6 @@
                                     }
                                     else
                                     {
-                                        <MudTooltip Text="Word jegyzőkönyv">
-                                            <MudIconButton Icon="@Icons.Material.Filled.Description"
-                                                           Color="Color.Info"
-                                                           Size="Size.Small"
-                                                           OnClick="() => WordLetoltesAsync(context.Item)" />
-                                        </MudTooltip>
                                     }
                                 }
                                 else if (!string.IsNullOrWhiteSpace(context.Item.VillamNemNormaAdatokJson))
@@ -267,6 +261,9 @@
                                            Color="Color.Primary"
                                            Size="Size.Small"
                                            OnClick="() => SzerkesztesMegnyitasa(context.Item)" />
+                            <MudTooltip Text="Verziótörténet (előkészítés alatt)">
+                                <MudIconButton Icon="@Icons.Material.Filled.History" Size="Size.Small" Href="@($"/meresek/{context.Item.Id}/verziok")" />
+                            </MudTooltip>
                             <MudTooltip Text="Duplikálás">
                                 <MudIconButton Icon="@Icons.Material.Filled.ContentCopy"
                                                Color="Color.Tertiary"
@@ -298,7 +295,7 @@
         }
         else
         {
-            <MudExpansionPanels MultiExpansion="true" Class="mt-1">
+            <MudExpansionPanels Class="mt-1">
                 @foreach (var csoport in _szurtLista.GroupBy(m => m.UgyfelId).OrderBy(g => g.FirstOrDefault()?.Ugyfel?.Nev ?? ""))
                 {
                     var ugyfelNev = csoport.FirstOrDefault()?.Ugyfel?.Nev ?? "-";
@@ -408,11 +405,6 @@
                                                     }
                                                     else
                                                     {
-                                                        <MudTooltip Text="Word jegyzőkönyv">
-                                                            <MudIconButton Icon="@Icons.Material.Filled.Description"
-                                                                           Color="Color.Info" Size="Size.Small"
-                                                                           OnClick="() => WordLetoltesAsync(context)" />
-                                                        </MudTooltip>
                                                     }
                                                 }
                                                 else if (!string.IsNullOrWhiteSpace(context.VillamNemNormaAdatokJson))
@@ -459,6 +451,9 @@
                                             <MudIconButton Icon="@Icons.Material.Filled.Edit"
                                                            Color="Color.Primary" Size="Size.Small"
                                                            OnClick="() => SzerkesztesMegnyitasa(context)" />
+                                            <MudTooltip Text="Verziótörténet (előkészítés alatt)">
+                                                <MudIconButton Icon="@Icons.Material.Filled.History" Size="Size.Small" Href="@($"/meresek/{context.Id}/verziok")" />
+                                            </MudTooltip>
                                             <MudTooltip Text="Duplikálás">
                                                 <MudIconButton Icon="@Icons.Material.Filled.ContentCopy"
                                                                Color="Color.Tertiary" Size="Size.Small"
@@ -719,6 +714,7 @@
                     <MudStack Row="true" Spacing="1" AlignItems="AlignItems.End">
                         <MudSelect T="int" @bind-Value="_szerkesztesAlatt.TelephelyId" Label="Telephely *"
                                    Disabled="@(_szurtTelephelyek.Count == 0)"
+                                   HelperText="A kapcsolt mellékletek telephelye is változik; szöveges helyszín- és mérési adataikat ellenőrizni kell."
                                    ToStringFunc="@(id => _szurtTelephelyek.FirstOrDefault(t => t.Id == id)?.Nev ?? "")">
                             @foreach (var t in _szurtTelephelyek)
                             {
@@ -743,17 +739,24 @@
                         }
                     </MudSelect>
                 </MudItem>
-                <MudItem xs="12" md="6"><MudDatePicker Date="_datum" DateChanged="OnDatumValtozas" Label="Dátum *" DateFormat="yyyy.MM.dd" /></MudItem>
-                <MudItem xs="12" md="6"><MudDatePicker @bind-Date="_kovetkezoDatum" Label="Következő dátum (auto)" DateFormat="yyyy.MM.dd" /></MudItem>                                        
+                <MudItem xs="12" md="6"><MudDatePicker Date="_datum" DateChanged="OnDatumValtozas" Label="Dátum *" DateFormat="yyyy.MM.dd" PickerVariant="PickerVariant.Dialog" /></MudItem>
+                <MudItem xs="12" md="6"><MudDatePicker @bind-Date="_kovetkezoDatum" Label="Következő dátum (auto)" DateFormat="yyyy.MM.dd" PickerVariant="PickerVariant.Dialog" /></MudItem>                                        
                 <MudItem xs="12" md="6">
                     <MudText Typo="Typo.body2" Class="mb-1">Eredmény</MudText>
-                    <MudToggleGroup T="string" @bind-Value="_szerkesztesAlatt.Eredmeny" 
-                                    Color="Color.Primary" 
-                                    Rounded="true" 
+                    <MudToggleGroup T="string" Value="@MeresEredmeny.Megjeleniteshez(_szerkesztesAlatt.Eredmeny)"
+                                    ValueChanged="OnMeresEredmenyValtozas"
+                                    Color="Color.Primary"
+                                    Rounded="true"
                                     CheckMark="true">
-                        <MudToggleItem Value="@("MEGFELELT")" Text="Megfelelt" />
-                        <MudToggleItem Value="@("NEM MEGFELELT")" Text="Nem megfelelt" />
+                        <MudToggleItem Value="@MeresEredmeny.Megfelelt" Text="Megfelelt" />
+                        <MudToggleItem Value="@MeresEredmeny.NemFeleltMeg" Text="Nem megfelelt" />
                     </MudToggleGroup>
+                    @if (MeresEredmeny.Megjeleniteshez(_szerkesztesAlatt.Eredmeny) is null)
+                    {
+                        <MudText Typo="Typo.caption" Color="Color.Secondary">
+                            @(string.IsNullOrWhiteSpace(_szerkesztesAlatt.Eredmeny) ? "Nincs mentett eredmény." : $"Mentett eredmény: {_szerkesztesAlatt.Eredmeny}")
+                        </MudText>
+                    }
                 </MudItem>
                 <MudItem xs="12"><MudTextField @bind-Value="_szerkesztesAlatt.Megjegyzes" Label="Megjegyzés" Lines="2" /></MudItem>
 
@@ -844,13 +847,13 @@
                                                  Icon="@(m.KeszeE ? Icons.Material.Filled.CheckCircle : Icons.Material.Filled.RadioButtonUnchecked)">
                                             @(m.KeszeE ? "Kész" : "Folyamatban")
                                         </MudChip>
-                                        @if (m.KeszeE && m.MellekletMeresId.HasValue)
+                                        @if (m.KeszeE && m.MellekletMeresId.HasValue && m.Tipus is "HVM" or "AVK" or "SZI")
                                         {
                                             <MudIconButton Icon="@Icons.Material.Filled.Download"
                                                            Color="Color.Success"
                                                            Size="Size.Small"
-                                                           Title="@(m.Tipus is "HVM" or "AVK" ? "PDF letöltése" : "Word letöltése")"
-                                                           OnClick="@(async () => await MellekletWordLetoltes(m))" />
+                                                           Title="PDF letöltése"
+                                                           OnClick="@(async () => await MellekletPdfLetoltes(m))" />
                                         }
                                         <MudButton Variant="Variant.Outlined"
                                                    Color="Color.Primary"
@@ -873,7 +876,7 @@
                             <MudIcon Icon="@Icons.Material.Filled.FolderZip" Size="Size.Small" Class="mr-1" />
                             Régi (külső) jegyzőkönyvek
                         </MudText>
-                        <MudFileUpload T="IBrowserFile" Accept=".pdf,.doc,.docx,.xls,.xlsx" MaximumFileCount="1"
+                        <MudFileUpload T="IBrowserFile" Accept=".pdf,.xls,.xlsx" MaximumFileCount="1"
                                        FilesChanged="@KulsoJegyzokonyvFeltoltese">
                             <ActivatorContent>
                                 <MudButton Variant="Variant.Outlined"
@@ -903,7 +906,7 @@
                                     <MudIconButton Icon="@Icons.Material.Filled.Delete"
                                                    Color="Color.Error"
                                                    Size="Size.Small"
-                                                   Title="Törlés"
+                                                   Title="Leválasztás a mérésről"
                                                    OnClick="@(() => KulsoJegyzokonyvTorlese(path))" />
                                 </MudStack>
                             </MudStack>
@@ -1219,7 +1222,8 @@
             Megjegyzes = item.Megjegyzes,
             KibocsatoCegId = item.KibocsatoCegId,
             JegyzokonyvAdatokJson = item.JegyzokonyvAdatokJson,
-            VillamNemNormaAdatokJson = item.VillamNemNormaAdatokJson
+            VillamNemNormaAdatokJson = item.VillamNemNormaAdatokJson,
+            KulsoJegyzokonyvPaths = item.KulsoJegyzokonyvPaths
         };
         _kivalasztottUgyfelId = item.UgyfelId;
         _szurtTelephelyek = _telephelyek.Where(t => t.UgyfelId == _kivalasztottUgyfelId).ToList();
@@ -1359,6 +1363,12 @@
 
     private void DialogBezarasa() { _dialogNyitva = false; _szerkesztesAlatt = null; }
 
+    private void OnMeresEredmenyValtozas(string ertek)
+    {
+        if (_szerkesztesAlatt is not null)
+            _szerkesztesAlatt.Eredmeny = ertek;
+    }
+
     /// <summary>
     /// Rb felülvizsgálati lap megnyitása. Ha a mérés még nincs elmentve (Id == 0),
     /// előbb elmentjük, hogy a szerkesztő oldal valós MeresId-vel tudjon navigálni.
@@ -1492,7 +1502,7 @@
                 cegNev,
                 ugyfel?.Nev ?? "Ismeretlen",
                 "kulso_jegyzokonyv",
-                new[] { ".pdf", ".doc", ".docx", ".xls", ".xlsx" },
+                new[] { ".pdf", ".xls", ".xlsx" },
                 10
             );
 
@@ -1503,16 +1513,7 @@
                 _szerkesztesAlatt.KulsoJegyzokonyvPathsLista = paths;
 
                 StateHasChanged();
-
-                if (_szerkesztesAlatt.Id > 0)
-                {
-                    await MeresService.UpdateAsync(_szerkesztesAlatt);
-                    Snackbar.Add("Jegyzőkönyv feltöltve és mentve!", Severity.Success);
-                }
-                else
-                {
-                    Snackbar.Add("Jegyzőkönyv feltöltve! Ne felejtsd el menteni a mérést.", Severity.Info);
-                }
+                Snackbar.Add("A fájl feltöltve. A mérés mentésével kapcsolható hozzá a jegyzőkönyv.", Severity.Info);
             }
             else
             {
@@ -1554,33 +1555,13 @@
     {
         if (_szerkesztesAlatt is null || string.IsNullOrWhiteSpace(path)) return;
 
-        var confirm = await JS.InvokeAsync<bool>("confirm", "Biztosan törölni szeretnéd a jegyzőkönyvet?");
+        var confirm = await JS.InvokeAsync<bool>("confirm", "Leválasztja a jegyzőkönyvet erről a mérésről? A fájl a tárhelyen megmarad. A változtatás a mérés mentésekor lép életbe.");
         if (!confirm) return;
 
-        try
-        {
-            await FileStorageService.DeleteFileAsync(path);
-
-            var paths = _szerkesztesAlatt.KulsoJegyzokonyvPathsLista;
-            paths.Remove(path);
-            _szerkesztesAlatt.KulsoJegyzokonyvPathsLista = paths;
-
-            StateHasChanged();
-
-            if (_szerkesztesAlatt.Id > 0)
-            {
-                await MeresService.UpdateAsync(_szerkesztesAlatt);
-                Snackbar.Add("Jegyzőkönyv törölve és mentve!", Severity.Info);
-            }
-            else
-            {
-                Snackbar.Add("Jegyzőkönyv törölve!", Severity.Info);
-            }
-        }
-        catch (Exception ex)
-        {
-            Snackbar.Add($"Hiba: {ex.Message}", Severity.Error);
-        }
+        var paths = _szerkesztesAlatt.KulsoJegyzokonyvPathsLista;
+        paths.Remove(path);
+        _szerkesztesAlatt.KulsoJegyzokonyvPathsLista = paths;
+        Snackbar.Add("A jegyzőkönyv leválasztása a mérés mentésekor lép életbe; a fájl megmarad a tárhelyen.", Severity.Info);
     }
 
 
@@ -1618,8 +1599,6 @@
 
         if (IsHordozhatoMeresTipus(meres.MeresTipusId))
             await HordozhatoPdfLetoltesAsync(meres);
-        else
-            await WordLetoltesAsync(meres);
     }
 
     /// <summary>A főjegyzőkönyvet és az összes már "Kész" státuszú melléklet jegyzőkönyvet egyszerre
@@ -1638,11 +1617,15 @@
             if (folytat != true) return;
         }
 
-        await FoDokumentumLetoltesAsync(_szerkesztesAlatt);
+        // A dialógusban tárolt _szerkesztesAlatt csak egy snapshot a dialógus megnyitásakor;
+        // ha a főjegyzőkönyvet azóta elmentették, friss adatot kell betölteni a DB-ből,
+        // különben a letöltés logika elavult (üres/Folyamatban) állapotot lát és kimarad.
+        var frissFoMeres = await MeresService.GetByIdAsync(_szerkesztesAlatt.Id) ?? _szerkesztesAlatt;
+        await FoDokumentumLetoltesAsync(frissFoMeres);
 
-        foreach (var m in _szerkesztettMellekletek.Where(m => m.KeszeE && m.MellekletMeresId.HasValue))
+        foreach (var m in _szerkesztettMellekletek.Where(m => m.KeszeE && m.MellekletMeresId.HasValue && m.Tipus is "HVM" or "AVK" or "SZI"))
         {
-            await MellekletWordLetoltes(m);
+            await MellekletPdfLetoltes(m);
         }
 
         Snackbar.Add("Az \u00F6sszes elk\u00E9sz\u00FClt dokumentum let\u00F6lt\u00E9se elindult.", Severity.Success);
@@ -1660,24 +1643,6 @@
             await JS.InvokeVoidAsync("downloadFileFromStream", fileName, streamRef);
             
             Snackbar.Add("Jegyzőkönyv letöltve!", Severity.Success);
-        }
-        catch (Exception ex)
-        {
-            Snackbar.Add($"Hiba: {ex.Message}", Severity.Error);
-        }
-    }
-
-    private async Task WordLetoltesAsync(Meres meres)
-    {
-        try
-        {
-            var wordBytes = await JegyzokonyvWordService.GeneralasAsync(meres.Id);
-            var fileName = $"jegyzokonyv_{meres.Id:D6}_{DateTime.Now:yyyyMMdd}.docx";
-
-            using var streamRef = new DotNetStreamReference(new MemoryStream(wordBytes));
-            await JS.InvokeVoidAsync("downloadFileFromStream", fileName, streamRef);
-
-            Snackbar.Add("Word jegyzőkönyv letöltve!", Severity.Success);
         }
         catch (Exception ex)
         {
@@ -1893,8 +1858,8 @@
         }
     }
 
-    /// <summary>Az Időszakos VBF ("Használatbavételt megelőző felülvizsgálat" stb.) fő jegyzőkönyv PDF
-    /// verziójának letöltése a mentett JegyzokonyvAdatokJson alapján, Word letöltés nélkül.</summary>
+    /// <summary>Az Időszakos VBF ("Használatbavételt megelőző felülvizsgálat" stb.) fő jegyzőkönyv
+    /// PDF-verziójának letöltése a mentett JegyzokonyvAdatokJson alapján.</summary>
     private async Task VbfPdfLetoltesAsync(Meres meres)
     {
         try
@@ -1950,8 +1915,8 @@
         }
     }
 
-    /// <summary>Rb (robbanásbiztos) mérésekhez a "Használatba vételt megelőző felülvizsgálat" Word sablon helyett
-    /// a valódi Rb felülvizsgálati lap PDF-jét tölti le, a mentett JegyzokonyvAdatokJson (RbSorok) alapján.</summary>
+    /// <summary>Rb (robbanásbiztos) mérésekhez a valódi Rb felülvizsgálati lap PDF-jét
+    /// tölti le a mentett JegyzokonyvAdatokJson (RbSorok) alapján.</summary>
     private async Task RbPdfLetoltesAsync(Meres meres)
     {
         if (meres.MeresStatusz != MeresStatusz.Elvegezve)
@@ -2245,6 +2210,12 @@
             return;
         }
 
+        if (m.Tipus == "SZI")
+        {
+            Navigation.NavigateTo($"/szigeteles-szerkeszto/{m.Id}");
+            return;
+        }
+
         if (m.MellekletMeresId.HasValue)
         {
             Navigation.NavigateTo($"/jegyzokonyv/{m.MellekletMeresId.Value}");
@@ -2296,64 +2267,30 @@
         Snackbar.Add($"{melleklet.Szam} → {(ujStatusz == MellekletStatusz.Kesz ? "Kész ✓" : "Folyamatban")}", Severity.Success);
         StateHasChanged();
     }
-    private async Task MellekletWordLetoltes(MellekletJegyzokonyv melleklet)
+    private async Task MellekletPdfLetoltes(MellekletJegyzokonyv melleklet)
     {
-        // Ha nincs még MellekletMeresId: a szerkesztőt kell előbb megnyitni (MEGNYITÁS gomb)
         if (!melleklet.MellekletMeresId.HasValue)
         {
             Snackbar.Add("A letöltéshez először nyissa meg a melléklet szerkesztőjét (MEGNYITÁS gomb) és mentse el az adatokat!", Severity.Warning);
             return;
         }
 
-        // HVM esetén a PDF service-t használjuk (a Word sablon helyett)
         if (melleklet.Tipus == "HVM")
         {
             await MellekletHvmPdfLetoltes(melleklet);
             return;
         }
 
-        // AVK esetén a PDF service-t használjuk (a Word sablon helyett)
         if (melleklet.Tipus == "AVK")
         {
             await MellekletAvkPdfLetoltes(melleklet);
             return;
         }
 
-        try
+        if (melleklet.Tipus == "SZI")
         {
-            var mellekletTipus = _tipusok.FirstOrDefault(t => t.MellekletTipusKod == melleklet.Tipus);
-            var sablonId = mellekletTipus?.SablonId;
-
-            if (string.IsNullOrEmpty(sablonId))
-            {
-                Snackbar.Add($"Nincs Word sablon a '{melleklet.Tipus}' típushoz!", Severity.Warning);
-                return;
-            }
-
-            var avkMeres = await MeresService.GetByIdAsync(melleklet.MellekletMeresId.Value);
-            if (avkMeres == null) { Snackbar.Add("Mérés nem található!", Severity.Error); return; }
-
-            JegyzokonyvAdatok adatok = new();
-            if (!string.IsNullOrEmpty(avkMeres.JegyzokonyvAdatokJson))
-                adatok = System.Text.Json.JsonSerializer.Deserialize<JegyzokonyvAdatok>(
-                    avkMeres.JegyzokonyvAdatokJson,
-                    new System.Text.Json.JsonSerializerOptions { PropertyNameCaseInsensitive = true }) ?? new();
-
-            var wordBytes = await JegyzokonyvWordService.GeneralasAsync(
-                melleklet.MellekletMeresId.Value, adatok, sablonId);
-
-            if (wordBytes is { Length: > 0 })
-            {
-                var fajlNev = $"{melleklet.Szam.Replace("/", "-")}.docx";
-                await JS.InvokeVoidAsync("downloadFileFromBytes", fajlNev,
-                    "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
-                    wordBytes);
-                Snackbar.Add("Letöltés indult!", Severity.Success);
-            }
-            else
-                Snackbar.Add("Word dokumentum nem generálható (sablon hiányzik?).", Severity.Warning);
+            await MellekletSziPdfLetoltes(melleklet);
         }
-        catch (Exception ex) { Snackbar.Add($"Word letöltés hiba: {ex.Message}", Severity.Error); }
     }
 
     private async Task MellekletHvmPdfLetoltes(MellekletJegyzokonyv melleklet)
@@ -2393,6 +2330,51 @@
                     new System.Text.Json.JsonSerializerOptions { PropertyNameCaseInsensitive = true }) ?? new();
 
             var pdfBytes = await AvkPdfService.GeneralasAsync(melleklet.MellekletMeresId.Value, adatok);
+
+            if (pdfBytes is { Length: > 0 })
+            {
+                var fajlNev = $"{melleklet.Szam.Replace("/", "-")}.pdf";
+                await JS.InvokeVoidAsync("downloadFileFromBytes", fajlNev, "application/pdf", pdfBytes);
+                Snackbar.Add("Letöltés indult!", Severity.Success);
+            }
+            else
+                Snackbar.Add("PDF dokumentum nem generálható.", Severity.Warning);
+        }
+        catch (Exception ex) { Snackbar.Add($"PDF letöltés hiba: {ex.Message}", Severity.Error); }
+    }
+
+    private async Task MellekletSziPdfLetoltes(MellekletJegyzokonyv melleklet)
+    {
+        try
+        {
+            var opts = new System.Text.Json.JsonSerializerOptions { PropertyNameCaseInsensitive = true };
+
+            // A szerkesztő a melléklet saját AdatokJson-jába menti a ténylegesen kitöltött
+            // adatokat (SziSorok-kal együtt), ezért elsődlegesen azt kell használni.
+            var friss = await MellekletService.GetByIdAsync(melleklet.Id);
+
+            JegyzokonyvAdatok? adatok = null;
+            if (!string.IsNullOrEmpty(friss?.AdatokJson))
+                adatok = System.Text.Json.JsonSerializer.Deserialize<JegyzokonyvAdatok>(friss.AdatokJson, opts);
+
+            if (adatok == null || adatok.SziSorok == null || adatok.SziSorok.Count == 0)
+            {
+                var sziMeres = await MeresService.GetByIdAsync(melleklet.MellekletMeresId!.Value);
+                if (sziMeres == null) { Snackbar.Add("Mérés nem található!", Severity.Error); return; }
+
+                if (!string.IsNullOrEmpty(sziMeres.JegyzokonyvAdatokJson))
+                {
+                    var meresAdatok = System.Text.Json.JsonSerializer.Deserialize<JegyzokonyvAdatok>(
+                        sziMeres.JegyzokonyvAdatokJson, opts);
+                    if (adatok == null || (meresAdatok?.SziSorok?.Count ?? 0) > 0)
+                        adatok = meresAdatok;
+                }
+            }
+
+            adatok ??= new JegyzokonyvAdatok();
+            adatok.SziSorok ??= new List<SzigetelesSor>();
+
+            var pdfBytes = await SzigetelesPdfService.GeneralasAsync(melleklet.MellekletMeresId!.Value, adatok);
 
             if (pdfBytes is { Length: > 0 })
             {

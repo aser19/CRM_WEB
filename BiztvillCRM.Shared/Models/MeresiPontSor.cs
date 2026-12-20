@@ -11,6 +11,27 @@ public class MeresiPontSor
     public string Modszer { get; set; } = "";
     public string TularamvedelemHelye { get; set; } = "";
     public string TularamvedelemTipusa { get; set; } = "";
+
+    /// <summary>
+    /// Olvadóbiztosíték (egyedi kioldási szorzójú) túláramvédelem esetén az áramkör típusa,
+    /// amely meghatározza, melyik kioldási szorzót kell alkalmazni ("Eloszto" vagy "Vegaramkor").
+    /// </summary>
+    public string? AramkorTipus { get; set; }
+
+    /// <summary>
+    /// Opcionálisan megadható, a mérési ponton kialakulható zárlati áram (A).
+    /// Csak akkor jelenik meg/értelmezett, ha a jegyzőkönyvön be van kapcsolva
+    /// a zárlati áram ellenőrzése (lásd JegyzokonyvAdatok.ZarlatiAramEllenorzesEnabled).
+    /// </summary>
+    public decimal? ZarlatiAram { get; set; }
+
+    /// <summary>
+    /// A ZarlatiAram minősítése (MEGFELELT/NEM FELELT MEG), ha ki van töltve:
+    /// MSZ EN 60898-1 szerint a biztosan kioldó áram I_t = 1,45 × In (hideg állapot, gyengébb követelmény).
+    /// Null, ha nincs megadva zárlati áram vagy nincs ismert névleges áram.
+    /// </summary>
+    public string? ZarlatiAramMinosites { get; set; }
+
     public bool AVKCsatolva { get; set; } = false;
     public string AVK { get; set; } = "";
     public string PEFolytOhm { get; set; } = "";

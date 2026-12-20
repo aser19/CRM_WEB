@@ -82,8 +82,8 @@
                     </MudSelect>
                 </MudItem>
                 <MudItem xs="12" md="6"><MudTextField @bind-Value="_szerkesztesAlatt.Elvegzo" Label="Elvégző" /></MudItem>
-                <MudItem xs="12" md="6"><MudDatePicker @bind-Date="_datum" Label="Dátum *" /></MudItem>
-                <MudItem xs="12" md="6"><MudDatePicker @bind-Date="_kovetkezoDatum" Label="Következő dátum" /></MudItem>
+                <MudItem xs="12" md="6"><MudDatePicker @bind-Date="_datum" Label="Dátum *" PickerVariant="PickerVariant.Dialog" /></MudItem>
+                <MudItem xs="12" md="6"><MudDatePicker @bind-Date="_kovetkezoDatum" Label="Következő dátum" PickerVariant="PickerVariant.Dialog" /></MudItem>
                 <MudItem xs="12" md="6"><MudTextField @bind-Value="_szerkesztesAlatt.Bizonyitvany" Label="Bizonyítvány száma" /></MudItem>
                 <MudItem xs="12" md="6"><MudSwitch @bind-Value="_szerkesztesAlatt.Sikeres" Label="Sikeres" Color="Color.Success" /></MudItem>
                 <MudItem xs="12"><MudTextField @bind-Value="_szerkesztesAlatt.Megjegyzes" Label="Megjegyzés" Lines="2" /></MudItem>

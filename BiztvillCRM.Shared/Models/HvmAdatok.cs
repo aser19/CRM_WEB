@@ -77,4 +77,11 @@ public class HvmAdatok
 
     // === MÉRÉSI ADATOK (2–N. oldal) – egymérés mintájára ===
     public List<MeresiPontSor> MeresiPontok { get; set; } = new();
+
+    /// <summary>
+    /// Ha be van kapcsolva, minden mérési pontnál megadható az ott kialakulható
+    /// zárlati áram (A), és a rendszer ellenőrzi, hogy megfelel-e az MSZ EN 60898-1
+    /// szabvány szerinti "biztosan kioldó áram" (I_t = 1,45 × In) követelménynek.
+    /// </summary>
+    public bool ZarlatiAramEllenorzesEnabled { get; set; } = false;
 }

@@ -54,30 +54,17 @@ public static class AvkHatarertekService
 
     public static string SzamitEredmeny(
         string? halozatTipus, string? avkTipusKod,
-        string? idnMertSzoveg, string? t1xSzoveg, string? t5xSzoveg)
+        string? idnMertSzoveg, string? t1xSzoveg, string? t5xSzoveg,
+        string? idnNevlegesSzoveg = null)
     {
-        var hatar = GetHatarertekek(halozatTipus, avkTipusKod);
-        var cult = System.Globalization.CultureInfo.InvariantCulture;
-        var style = System.Globalization.NumberStyles.Any;
-
-        bool ok = true;
-
-        if (decimal.TryParse(idnMertSzoveg, style, cult, out var idnMert))
-            if (idnMert > hatar.MaxIDnMa) ok = false;
-
-        // t1x és t5x most ms-ben érkezik, MaxT1x_s és MaxT5x_s is ms-ben van tárolva
-        if (decimal.TryParse(t1xSzoveg, style, cult, out var t1x))
-            if (t1x > hatar.MaxT1x_s) ok = false;
-
-        if (decimal.TryParse(t5xSzoveg, style, cult, out var t5x))
-            if (t5x > hatar.MaxT5x_s) ok = false;
-
-        return ok ? "MF" : "NMF";
+        return SzamitEredmenyNevlegesAlapjan(
+            halozatTipus, avkTipusKod, idnNevlegesSzoveg,
+            idnMertSzoveg, t1xSzoveg, t5xSzoveg);
     }
 
     /// <summary>
     /// Eredményszámítás az adott sor névleges IΔn értékével mint határral.
-    /// Ha az IDn meg van adva (pl. 300 mA), akkor azt használja az IEC 30 mA helyett.
+    /// Ha nincs megadva névleges érték, a hálózati alapértéket használja.
     /// </summary>
     public static string SzamitEredmenyNevlegesAlapjan(
         string? halozatTipus, string? avkTipusKod,

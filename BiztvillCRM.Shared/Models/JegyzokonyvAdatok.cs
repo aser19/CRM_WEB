@@ -127,7 +127,6 @@ public class JegyzokonyvAdatok
     public string HibaMellekletSzoveg { get; set; } = "1. melléklet alapján";
     public bool HibaMellekletSzukseges { get; set; } = false;
 
-    // Word export
     public string MINOSITAS_EREDMENY { get; set; } = "MEGFELELŐ";
     public string HIBA_MELLEKLET_X { get; set; } = "☐";
     
@@ -163,7 +162,6 @@ public class JegyzokonyvAdatok
 
     public string MinositoMegjegyzes { get; set; } = "";
 
-    // Word export placeholderek
     public string ERV_MEGRENDELES_X { get; set; } = "☐";
     public string ERV_SZABALYZAT_X { get; set; } = "☐";
     public string ERV_DATUM { get; set; } = "";
@@ -219,9 +217,18 @@ public class JegyzokonyvAdatok
     
     // ÚJ: Mérési rendszer típusa (TN/TT/IT) - egyszer választják ki az egész jegyzőkönyvre
     public string MeresiRendszerTipus { get; set; } = "TN";
-    
+
+    public bool AiMeresiAdatokEllenorzeseSzukseges { get; set; }
+
     // ÚJ: Dinamikus mérési pont táblázat (ID=5 sablon 3. oldalán)
     public List<MeresiPontSor> MeresiPontok { get; set; } = new();
+
+    /// <summary>
+    /// Ha be van kapcsolva, minden mérési pontnál megadható az ott kialakulható
+    /// zárlati áram (A), és a rendszer ellenőrzi, hogy megfelel-e az MSZ EN 60898-1
+    /// szabvány szerinti "biztosan kioldó áram" (I_t = 1,45 × In) követelménynek.
+    /// </summary>
+    public bool ZarlatiAramEllenorzesEnabled { get; set; } = false;
 
     // Következő felülvizsgálat checkboxok
     public bool KovFelulv50kW { get; set; }
@@ -415,19 +422,29 @@ public class JegyzokonyvAdatok
     public string Ellen6V_21_M { get; set; } = "";
 
     // === 7. OLDAL – A VÉDELMEK ELLENŐRZÉSE ===
-    public string Ellen7_Balesetvédelem { get; set; } = "";
-    public string Ellen7_TulaAramvedelem { get; set; } = "";
-    public string Ellen7_AramutesElleni { get; set; } = "";
-    public string Ellen7_Villamvedelem { get; set; } = "";
-    public string Ellen7_Tulfeszultseg { get; set; } = "";
-    public string Ellen7_Feszultsegcsokkenes { get; set; } = "";
-    public string Ellen7_Elektrosztatikus { get; set; } = "";
-    public string Ellen7_Megjegyzes { get; set; } = "";
-    public string Ellen7_AtfogoErtekeles { get; set; } = "";
+    public string Ellen7_Balesetvédelem { get; set; } =
+        "A vizsgált villamos berendezés üzemszerű állapotában a mechanikai és burkolati védelem, a feszültségmentesíthetőség, a kapcsolhatóság és a munkavégzéshez szükséges biztonsági feltételek alapvetően biztosítottak / [megállapított hiányosságok szerint pontosítandó]. A berendezés üzemeltetése és karbantartása során a biztonsági előírások és a kezelési/üzemeltetési rend betartása szükséges.";
+    public string Ellen7_TulaAramvedelem { get; set; } =
+        "A túláramvédelmi (túlterhelés és zárlat elleni) védőszervek névleges árama, kioldási jelleggörbéje és szelektivitása a vezető keresztmetszetekhez, a terhelésekhez és a mért/számított zárlati áramokhoz viszonyítva [megfelelő / az alábbi eltérések miatt felülvizsgálandó]. Zárlat esetén a védőszervek előírt időn belüli lekapcsolási feltételének minden érintett áramkörben teljesülnie kell.";
+    public string Ellen7_AramutesElleni { get; set; } =
+        "Az áramütés elleni védelem (alap- és hibavédelem, valamint ahol előírt, kiegészítő védelem) a hurokimpedancia-, szigetelési és védővezető-folytonossági mérések, valamint a szemrevételezés alapján [megfelel / a megállapított eltérések megszüntetéséig nem felel meg teljes mértékben] a vonatkozó szabványok követelményeinek. A beépített ÁVK-k működése és a védővezetői összekötések folytonossága a biztonságos üzemeltetés alapfeltétele.";
+    public string Ellen7_Villamvedelem { get; set; } =
+        "A létesítmény külső és belső villámvédelmi (LPS, EPH, földelés és összekötések) kialakítása a vonatkozó szabványok és a rendelkezésre álló dokumentáció alapján [megfelelő / felülvizsgálandó, ill. külön villámvédelmi felülvizsgálat tárgyát képezi]. A védő- és egyenpotenciálra hozó összekötések mechanikai és villamos folytonosságát fenn kell tartani.";
+    public string Ellen7_Tulfeszultseg { get; set; } =
+        "A kapcsolási és légköri túlfeszültségek elleni védelem (SPD-k megléte, állapota, előtétvédelme és bekötési kialakítása) a hálózati viszonyok és a vonatkozó szabványok szerint [megfelelő / hiányos, ill. a helyszíni adottságok alapján ellenőrizendő/kiépítendő]. A túlfeszültség-levezetők állapotjelzéseit időszakosan ellenőrizni szükséges.";
+    public string Ellen7_Feszultsegcsokkenes { get; set; } =
+        "A vizsgált áramköröken a mért üzemi feszültségek és a feszültségesési viszonyok a terhelések mellett [megfelelőek, üzemi zavart nem okoznak / a megállapított eltérések miatt felülvizsgálandók]. Szükség esetén a feszültségcsökkenés- vagy feszültségkimaradás-elleni védelmek működése a berendezés biztonságos indulása és leállása érdekében ellenőrizendő.";
+    public string Ellen7_Elektrosztatikus { get; set; } =
+        "A berendezés burkolatainak, szerkezeti elemeinek és védő-/egyenpotenciálra hozó vezetőinek kialakítása a szokásos feltöltődési kockázatok ellen [megfelelő / külön technológiai vagy munkahelyi ESD-követelmények esetén azok szerint vizsgálandó]. A fémrészek és vezetők folytonosságát az átalakítások és karbantartások során is meg kell őrizni.";
+    public string Ellen7_Megjegyzes { get; set; } =
+        "A felülvizsgálat a szemrevételezés, a műszeres mérések és a helyszínen hozzáférhető dokumentáció alapján történt. A tapasztalt eltérések, feliratozási/dokumentációs hiányosságok és üzemeltetési észrevételek a jegyzőkönyv megfelelő pontjaiban kerültek rögzítésre; a feltárt hibák javítása után az érintett részek ismételt ellenőrzése indokolt.";
+    public string Ellen7_AtfogoErtekeles { get; set; } =
+        "Rendszerszinten a vizsgált villamos berendezés védelmi rendszere [megfelel a biztonságtechnikai követelményeknek / a feltárt védelmi, méretezési vagy kivitelezési hiányosságok miatt csak az előírt intézkedések végrehajtása és az utánmérés után minősíthető teljes mértékben megfelelőnek]. Az egyes védelmi elemek (túláram-, áramütés-, túlfeszültség- és villámvédelem) egymásra épülését és összhangját az üzemeltetés során fenn kell tartani.";
 
     // === 7. OLDAL – ÁRAMKÖRÖK LEÍRÁSA HELYISÉGENKÉNT ===
     public List<AramkorSor> Aramkorok { get; set; } = new();
-    public string Ellen7_AltalánosEszrevételek { get; set; } = "";
+    public string Ellen7_AltalánosEszrevételek { get; set; } =
+        "A villamos berendezés biztonságos üzemeltetése érdekében a felülvizsgálat során előírt javításokat és karbantartásokat a kockázatokkal arányos ütemezéssel el kell végezni, a védőberendezéseket üzemen kívül helyezni vagy átalakítani kizárólag szakszemélyzettel és szabványos módon szabad, a következő időszakos felülvizsgálatot pedig a jogszabályi és szabványos határidők szerint kell ütemezni.";
     public string Ellen7_MegjegyzesekEszrevételek { get; set; } = "";
 
     // === AVK MELLÉKLET – ÁRAMVÉDŐ KAPCSOLÓK ===
@@ -435,6 +452,9 @@ public class JegyzokonyvAdatok
 
     // === RB MELLÉKLET – ROBBANÁSBIZTOS BERENDEZÉSEK FELÜLVIZSGÁLATA ===
     public List<RbSor> RbSorok { get; set; } = new();
+
+    // === SZI MELLÉKLET – SZIGETELÉSI ELLENÁLLÁS MÉRÉSI JEGYZŐKÖNYV ===
+    public List<SzigetelesSor> SziSorok { get; set; } = new();
 
     /// <summary>Dinamikus sablon tételek értékei: kulcs = "oldalSzam_tetelId", érték = kiválasztott érték</summary>
     public Dictionary<string, string> SablonErtekek { get; set; } = new();

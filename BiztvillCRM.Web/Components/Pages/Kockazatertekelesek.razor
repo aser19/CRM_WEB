@@ -114,10 +114,10 @@
                     </MudSelect>
                 </MudItem>
                 <MudItem xs="12" md="6">
-                    <MudDatePicker @bind-Date="_ertekelesDatum" Label="Értékelés dátuma *" Required="true" />
+                    <MudDatePicker @bind-Date="_ertekelesDatum" Label="Értékelés dátuma *" Required="true" PickerVariant="PickerVariant.Dialog" />
                 </MudItem>
                 <MudItem xs="12" md="6">
-                    <MudDatePicker @bind-Date="_felulvizsgalatDatum" Label="Következő felülvizsgálat" />
+                    <MudDatePicker @bind-Date="_felulvizsgalatDatum" Label="Következő felülvizsgálat" PickerVariant="PickerVariant.Dialog" />
                 </MudItem>
                 <MudItem xs="12" md="6">
                     <MudSelect T="KockazatiSzint" @bind-Value="_szerkesztesAlatt.KockazatiSzint" Label="Kockázati szint *">

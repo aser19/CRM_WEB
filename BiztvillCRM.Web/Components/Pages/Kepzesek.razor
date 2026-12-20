@@ -188,7 +188,7 @@
                         <MudTextField @bind-Value="_szerkesztesAlatt.BizonyitvanySzam" Label="Vizsgabizonyítvány száma" Variant="Variant.Outlined" />
                     </MudItem>
                     <MudItem xs="12" md="6">
-                        <MudDatePicker @bind-Date="_bizonyitvanyKelte" Label="Bizonyítvány kelte" Variant="Variant.Outlined" DateFormat="yyyy.MM.dd" />
+                        <MudDatePicker @bind-Date="_bizonyitvanyKelte" Label="Bizonyítvány kelte" Variant="Variant.Outlined" DateFormat="yyyy.MM.dd" PickerVariant="PickerVariant.Dialog" />
                     </MudItem>
                     <MudItem xs="12">
                         <MudSelect T="FelulvizsgaloJogosultsag" @bind-Value="_szerkesztesAlatt.Jogosultsag" Label="Jogosultsági szint *" Variant="Variant.Outlined">

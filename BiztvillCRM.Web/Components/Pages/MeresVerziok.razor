@@ -1,0 +1,160 @@
+@page "/meresek/{MeresId:int}/verziok"
+@attribute [Authorize(Policy = "RequireMeresek")]
+@rendermode InteractiveServer
+@using BiztvillCRM.Services
+@using BiztvillCRM.Web.Services
+@using Microsoft.AspNetCore.Authorization
+@using Microsoft.Data.SqlClient
+@inject MeresVerzioWebService VerzioService
+@inject ILogger<MeresVerziok> Logger
+@inject IJSRuntime JS
+
+<PageTitle>Mérés verziótörténete</PageTitle>
+<MudText Typo="Typo.h4" Class="mb-4">Mérés #@MeresId – verziótörténet</MudText>
+<MudAlert Severity="Severity.Warning" Class="mb-3">A támogatott mentési útvonalakon a lezárt mérésről az első módosítás előtt készül pillanatkép. A lezáráskor még nem készül verzió, a pillanatkép nem tartalmaz kiállított PDF-et, és más adatbázis-írási útvonalak nem feltétlenül archiválnak. Az üres lista ezért nem bizonyítja, hogy a mérésnek nem volt korábbi állapota.</MudAlert>
+<MudButton Href="/meresek" StartIcon="@Icons.Material.Filled.ArrowBack">Vissza a mérésekhez</MudButton>
+@if (_hiba is not null)
+{
+    <MudAlert Severity="Severity.Error" Class="mt-3">@_hiba</MudAlert>
+    <MudButton OnClick="OnParametersSetAsync">Újrapróbálás</MudButton>
+}
+else if (_betoltes)
+{
+    <MudProgressLinear Indeterminate="true" Class="mt-3" />
+}
+else if (_verziok.Count == 0)
+{
+    <MudText Class="mt-3">Nincs megtekinthető verzió, vagy a mérés nem érhető el.</MudText>
+}
+else
+{
+    <MudTable T="MeresVerzioOsszefoglalo" Items="_verziok" Dense="true" Class="mt-3">
+        <HeaderContent><MudTh>Verzió</MudTh><MudTh>Mentés (UTC)</MudTh><MudTh>Rögzítő azonosítója</MudTh><MudTh></MudTh></HeaderContent>
+        <RowTemplate>
+            <MudTd>@context.Verzioszam</MudTd><MudTd>@context.Letrehozva.ToString("yyyy.MM.dd HH:mm:ss")</MudTd><MudTd>@context.LetrehozoId</MudTd>
+            <MudTd><MudButton Disabled="_reszletBetoltes" OnClick="@(() => ReszletAsync(context.Id))">Megtekintés</MudButton></MudTd>
+        </RowTemplate>
+    </MudTable>
+}
+@if (_reszlet is not null)
+{
+    var snapshot = _reszlet.Pillanatkep;
+    var meres = snapshot.Meres;
+    <MudPaper Class="pa-4 mt-4">
+        <MudText Typo="Typo.h5">@_reszlet.Adatok.Verzioszam. verzió – csak olvasható</MudText>
+        <MudText>Ügyfél: #@meres.UgyfelId · Telephely: #@meres.TelephelyId · Méréstípus: #@meres.MeresTipusId</MudText>
+        <MudText>Dátum: @meres.Datum.ToString("yyyy.MM.dd") · Státusz: @meres.MeresStatusz · Eredmény: @meres.Eredmeny</MudText>
+        <MudText>Megjegyzés: @meres.Megjegyzes</MudText>
+        <MudExpansionPanels Class="mt-3">
+            <MudExpansionPanel Text="Teljes mérési és melléklet-adat – JSON (fájltartalom nélkül)">
+                <pre style="white-space:pre-wrap;overflow-wrap:anywhere">@System.Text.Json.JsonSerializer.Serialize(new { snapshot.Meres, snapshot.Mellekletek }, new System.Text.Json.JsonSerializerOptions { WriteIndented = true })</pre>
+            </MudExpansionPanel>
+            <MudExpansionPanel Text="Jegyzőkönyvadatok – tárolt JSON">
+                <pre style="white-space:pre-wrap;overflow-wrap:anywhere">@meres.JegyzokonyvAdatokJson</pre>
+            </MudExpansionPanel>
+            <MudExpansionPanel Text="Villámvédelmi adatok – tárolt JSON">
+                <pre style="white-space:pre-wrap;overflow-wrap:anywhere">@meres.VillamNemNormaAdatokJson</pre>
+            </MudExpansionPanel>
+            @foreach (var melleklet in snapshot.Mellekletek)
+            {
+                <MudExpansionPanel Text="@($"Melléklet: {melleklet.Tipus} – {melleklet.Szam}")">
+                    <MudText>Státusz: @melleklet.Statusz · Kapcsolt mérés: @melleklet.MellekletMeresId</MudText>
+                    <pre style="white-space:pre-wrap;overflow-wrap:anywhere">@melleklet.AdatokJson</pre>
+                    @if (melleklet.MellekletMeres is not null)
+                    {
+                        <MudText>Kapcsolt mérés jegyzőkönyvadatai:</MudText>
+                        <pre style="white-space:pre-wrap;overflow-wrap:anywhere">@melleklet.MellekletMeres.JegyzokonyvAdatokJson</pre>
+                        <MudText>Kapcsolt mérés villámvédelmi adatai:</MudText>
+                        <pre style="white-space:pre-wrap;overflow-wrap:anywhere">@melleklet.MellekletMeres.VillamNemNormaAdatokJson</pre>
+                    }
+                </MudExpansionPanel>
+            }
+        </MudExpansionPanels>
+        <MudText Typo="Typo.h6" Class="mt-3">Kiállított PDF</MudText>
+        @if (snapshot.KiadottPdf is not null)
+        {
+            <MudButton Disabled="_reszletBetoltes" OnClick="@(() => FajlLetoltesAsync(_reszlet.Adatok.Id, -1))">Archivált PDF letöltése</MudButton>
+        }
+        else
+        {
+            <MudText>Ebben a verzióban nincs archivált kiállított PDF.</MudText>
+        }
+        <MudText Typo="Typo.h6" Class="mt-3">Pillanatképben tárolt fájlok</MudText>
+        @if (snapshot.Fajlok.Count == 0)
+        {
+            <MudText>Ebben a verzióban nincs tárolt mellékletfájl.</MudText>
+        }
+        @for (var i = 0; i < snapshot.Fajlok.Count; i++)
+        {
+            var index = i;
+            <MudStack Row="true" AlignItems="AlignItems.Center">
+                <MudText>@snapshot.Fajlok[index].EredetiUtvonal (@snapshot.Fajlok[index].Tartalom.Length bájt)</MudText>
+                <MudButton Disabled="_reszletBetoltes" OnClick="@(() => FajlLetoltesAsync(_reszlet.Adatok.Id, index))">Letöltés</MudButton>
+            </MudStack>
+        }
+    </MudPaper>
+}
+
+@code {
+    [Parameter] public int MeresId { get; set; }
+    private IReadOnlyList<MeresVerzioOsszefoglalo> _verziok = [];
+    private MeresVerzioReszlet? _reszlet;
+    private string? _hiba;
+    private bool _betoltes;
+    private bool _reszletBetoltes;
+
+    protected override async Task OnParametersSetAsync()
+    {
+        _verziok = [];
+        _reszlet = null;
+        _hiba = null;
+        _betoltes = true;
+        try { _verziok = await VerzioService.ListaAsync(MeresId); }
+        catch (UnauthorizedAccessException ex) { _hiba = ex.Message; }
+        catch (SqlException ex) { Logger.LogError(ex, "Mérési verziók betöltése sikertelen: {MeresId}", MeresId); _hiba = "A verziótörténet nem tölthető be. Ellenőrizze az adatbázis telepítését."; }
+        finally { _betoltes = false; }
+    }
+
+    private async Task ReszletAsync(long verzioId)
+    {
+        _reszlet = null;
+        _hiba = null;
+        _reszletBetoltes = true;
+        try
+        {
+            _reszlet = await VerzioService.BetoltAsync(MeresId, verzioId);
+            if (_reszlet is null) _hiba = "A verzió nem található vagy nem érhető el.";
+        }
+        catch (UnauthorizedAccessException ex) { _hiba = ex.Message; }
+        catch (InvalidDataException ex) { Logger.LogError(ex, "Érvénytelen mérési verzió: {VerzioId}", verzioId); _hiba = ex.Message; }
+        catch (SqlException ex) { Logger.LogError(ex, "Mérési verzió betöltése sikertelen: {VerzioId}", verzioId); _hiba = "A verzió nem tölthető be."; }
+        finally { _reszletBetoltes = false; }
+    }
+
+    private async Task FajlLetoltesAsync(long verzioId, int index)
+    {
+        _hiba = null;
+        _reszletBetoltes = true;
+        try
+        {
+            var friss = await VerzioService.BetoltAsync(MeresId, verzioId);
+            if (friss is null || index < -1 || index >= friss.Pillanatkep.Fajlok.Count || (index == -1 && friss.Pillanatkep.KiadottPdf is null))
+            {
+                _reszlet = null;
+                throw new InvalidDataException("A fájl nem található vagy nem érhető el.");
+            }
+            var file = index == -1 ? null : friss.Pillanatkep.Fajlok[index];
+            var name = file is null ? $"meres-{MeresId}-v{friss.Adatok.Verzioszam}.pdf" : Path.GetFileName(file.EredetiUtvonal.Replace('/', Path.DirectorySeparatorChar));
+            if (string.IsNullOrWhiteSpace(name)) throw new InvalidDataException("A tárolt fájl neve érvénytelen.");
+            var content = file?.Tartalom ?? friss.Pillanatkep.KiadottPdf!;
+            using var stream = new MemoryStream(content, writable: false);
+            using var reference = new DotNetStreamReference(stream);
+            await JS.InvokeVoidAsync("downloadFileFromStream", name, reference);
+        }
+        catch (UnauthorizedAccessException ex) { _reszlet = null; _hiba = ex.Message; }
+        catch (InvalidDataException ex) { Logger.LogError(ex, "Mérési verzió fájlja érvénytelen: {VerzioId}", verzioId); _hiba = ex.Message; }
+        catch (SqlException ex) { Logger.LogError(ex, "Mérési verzió fájlja nem tölthető be: {VerzioId}", verzioId); _hiba = "A fájl nem tölthető be."; }
+        catch (JSException ex) { Logger.LogError(ex, "Mérési verzió fájlja nem tölthető le: {VerzioId}", verzioId); _hiba = "A fájl letöltése sikertelen."; }
+        finally { _reszletBetoltes = false; }
+    }
+}

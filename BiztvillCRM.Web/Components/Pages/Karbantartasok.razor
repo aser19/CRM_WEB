@@ -349,12 +349,13 @@
                     </MudSelect>
                 </MudItem>
                 <MudItem xs="12" md="6">
-                    <MudDatePicker Date="_datum" Label="Dátum *" DateChanged="DatumValtozottAsync" />
+                    <MudDatePicker Date="_datum" Label="Dátum *" DateChanged="DatumValtozottAsync" PickerVariant="PickerVariant.Dialog" />
                 </MudItem>
                 <MudItem xs="12" md="6">
                     <MudDatePicker Date="_kovetkezoDatum" 
                                    DateChanged="KovetkezoDatumValtozottAsync" 
                                    Label="Következő dátum" 
+                                   PickerVariant="PickerVariant.Dialog"
                                    Disabled="@_esetiTipus" />
                     @if (_esetiTipus)
                     {

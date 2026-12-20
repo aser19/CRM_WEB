@@ -26,6 +26,29 @@ public class VizsgalatiSablonService(CrmDbContext context) : IVizsgalatiSablonSe
             .ToListAsync();
     }
 
+    public async Task<List<VizsgalatiSablon>> GetVbfSablonokAsync(int? cegId = null)
+    {
+        var meresTipusok = await context.MeresTipusok.AsNoTracking()
+            .Where(t => t.Aktiv && t.FoMeres)
+            .Select(t => new { t.Id, t.Nev, t.SablonId })
+            .ToListAsync();
+        var meresTipusIds = meresTipusok
+            .Where(t => t.SablonId?.StartsWith("VBF", StringComparison.OrdinalIgnoreCase) == true ||
+                        t.Nev.Contains("VBF", StringComparison.OrdinalIgnoreCase) ||
+                        t.Nev.Contains("Használatba", StringComparison.OrdinalIgnoreCase))
+            .Select(t => t.Id)
+            .ToList();
+        if (meresTipusIds.Count == 0) return [];
+
+        return await context.VizsgalatiSablonok
+            .Include(s => s.MeresTipus)
+            .Where(s => meresTipusIds.Contains(s.MeresTipusId) && s.Aktiv && (s.CegId == null || s.CegId == cegId))
+            .OrderBy(s => s.MeresTipus!.Nev)
+            .ThenBy(s => s.CegId == null ? 0 : 1)
+            .ThenBy(s => s.Nev)
+            .ToListAsync();
+    }
+
     public async Task<VizsgalatiSablon?> GetByIdAsync(int id)
         => await context.VizsgalatiSablonok.FindAsync(id);
 

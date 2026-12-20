@@ -379,7 +379,7 @@
                     <MudTextField @bind-Value="_ujKepzes.BizonyitvanySzam" Label="Bizonyítvány szám" Variant="Variant.Outlined" />
                 </MudItem>
                 <MudItem xs="12" md="6">
-                    <MudDatePicker @bind-Date="_kepzesDatum" Label="Bizonyítvány kelte" Variant="Variant.Outlined" DateFormat="yyyy.MM.dd" />
+                    <MudDatePicker @bind-Date="_kepzesDatum" Label="Bizonyítvány kelte" Variant="Variant.Outlined" DateFormat="yyyy.MM.dd" PickerVariant="PickerVariant.Dialog" />
                 </MudItem>
                 <MudItem xs="12">
                     <MudText Typo="Typo.subtitle2" Class="mb-2">Bizonyítvány feltöltése (kép vagy PDF)</MudText>
@@ -411,7 +411,7 @@
         {
             <MudGrid>
                 <MudItem xs="12" md="6">
-                    <MudDatePicker @bind-Date="_tovabbkepzesDatum" Label="Dátum *" Variant="Variant.Outlined" DateFormat="yyyy.MM.dd" />
+                    <MudDatePicker @bind-Date="_tovabbkepzesDatum" Label="Dátum *" Variant="Variant.Outlined" DateFormat="yyyy.MM.dd" PickerVariant="PickerVariant.Dialog" />
                 </MudItem>
                 <MudItem xs="12" md="6">
                     <MudTextField @bind-Value="_ujTovabbkepzes.BizonyitvanySzam" Label="Bizonyítvány szám" Variant="Variant.Outlined" />

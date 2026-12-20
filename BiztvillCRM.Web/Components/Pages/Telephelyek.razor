@@ -234,7 +234,8 @@
 
     private IEnumerable<Telephely> _szurtLista => string.IsNullOrWhiteSpace(_kereses) ? _lista
         : _lista.Where(t => (t.Nev?.Contains(_kereses, StringComparison.OrdinalIgnoreCase) ?? false) ||
-                            (t.Cim?.Contains(_kereses, StringComparison.OrdinalIgnoreCase) ?? false));
+                            (t.Cim?.Contains(_kereses, StringComparison.OrdinalIgnoreCase) ?? false) ||
+                            (t.Ugyfel?.Nev?.Contains(_kereses, StringComparison.OrdinalIgnoreCase) ?? false));
 
     private List<Ceg> _elerhetoCegek = new();
 

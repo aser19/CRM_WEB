@@ -1,0 +1,224 @@
+@page "/ai-javaslatok"
+@rendermode InteractiveServer
+@attribute [Authorize(Roles = "Admin,CegAdmin,Felhasznalo")]
+@using System.ComponentModel.DataAnnotations
+@using System.Security.Claims
+@using System.Text.Json
+@using BiztvillCRM.Data
+@using BiztvillCRM.Shared.Enums
+@using BiztvillCRM.Shared.Models
+@using BiztvillCRM.Web.Services
+@using Microsoft.AspNetCore.Authorization
+@using Microsoft.AspNetCore.Components.Authorization
+@using Microsoft.EntityFrameworkCore
+@inject IDbContextFactory<CrmDbContext> DbFactory
+@inject AuthenticationStateProvider Auth
+@inject IServiceScopeFactory ScopeFactory
+@inject IDialogService DialogService
+@inject ISnackbar Snackbar
+@inject ILogger<AiJavaslatok> Logger
+
+<PageTitle>AI-javaslatok</PageTitle>
+<MudText Typo="Typo.h4" Class="mb-4">AI-javaslatok</MudText>
+<MudText Class="mb-3">A javaslatok nem végleges adatok. Jóváhagyás előtt ellenőrizze az összes mezőt és a hivatkozott azonosítókat. A mérés tervezett állapotban jön létre.</MudText>
+<MudButton OnClick="BetoltesAsync" Disabled="_folyamatban" Class="mb-3">Frissítés</MudButton>
+<MudButton Disabled="@(_folyamatban || _lap == 0)" OnClick="ElozoLapAsync">Előző</MudButton>
+<MudText Inline="true">@(_lap + 1). oldal</MudText>
+<MudButton Disabled="@(_folyamatban || !_vanKovetkezo)" OnClick="KovetkezoLapAsync">Következő</MudButton>
+@foreach (var javaslat in _javaslatok)
+{
+    <MudPaper Class="pa-4 mb-3">
+        <MudText Typo="Typo.h6">#@javaslat.Id – @javaslat.Tipus – @javaslat.Statusz</MudText>
+        <MudText Typo="Typo.body2">Érkezett (UTC): @javaslat.Letrehozva.ToString("yyyy.MM.dd HH:mm") – AI-fiók azonosító: @javaslat.AiFelhasznaloId</MudText>
+        @if (_hivatkozasok.TryGetValue(javaslat.Id, out var hivatkozas) && !string.IsNullOrEmpty(hivatkozas))
+        {
+            <MudText Typo="Typo.body2">@hivatkozas</MudText>
+        }
+        <pre style="white-space: pre-wrap; overflow-wrap: anywhere">@FormazottAdatok(javaslat.AdatokJson)</pre>
+        @if (_meresiElozetesHibak.TryGetValue(javaslat.Id, out var elozetesHiba))
+        {
+            <MudAlert Severity="Severity.Error">Az előzetes számítás nem végezhető el: @elozetesHiba</MudAlert>
+        }
+        @if (_meresiElozetes.TryGetValue(javaslat.Id, out var pontok))
+        {
+            <MudAlert Severity="Severity.Warning">Előzetes Ω-minősítés; a PE-folytonosságot és az ÁVK-adatokat a felülvizsgálónak külön ellenőriznie kell.</MudAlert>
+            <MudTable Items="pontok" Dense="true">
+                <HeaderContent><MudTh>Megnevezés</MudTh><MudTh>Mód</MudTh><MudTh>Védelem</MudTh><MudTh>Ω</MudTh><MudTh>Előzetes minősítés</MudTh></HeaderContent>
+                <RowTemplate><MudTd>@context.MeresiPontHelye</MudTd><MudTd>@context.Modszer</MudTd><MudTd>@context.TularamvedelemTipusa</MudTd><MudTd>@context.MertHurokimpedancia</MudTd><MudTd>@(context.UzemenKivul ? "Üzemen kívül" : context.Minosites) @if (context.MinositesFigyelmeztetes) { <MudText Inline="true" Color="Color.Warning">(EPH figyelmeztetés)</MudText> }</MudTd></RowTemplate>
+            </MudTable>
+        }
+        @if (javaslat.Statusz == "Fuggoben")
+        {
+            @if (javaslat.Tipus == "hitelesites")
+            {
+                <MudSelect T="HitelesitesStatusz?" @bind-Value="_hitelesitesiEredmenyek[javaslat.Id]" Label="Ellenőrzött hitelesítési eredmény" Clearable="true">
+                    <MudSelectItem T="HitelesitesStatusz?" Value="@((HitelesitesStatusz?)HitelesitesStatusz.Sikeres)">Sikeres</MudSelectItem>
+                    <MudSelectItem T="HitelesitesStatusz?" Value="@((HitelesitesStatusz?)HitelesitesStatusz.Sikertelen)">Sikertelen</MudSelectItem>
+                </MudSelect>
+            }
+            <MudButton Color="Color.Primary" Variant="Variant.Filled" Disabled="_folyamatban" OnClick="@(() => JovahagyasAsync(javaslat))">Jóváhagyás</MudButton>
+            <MudButton Color="Color.Error" Disabled="_folyamatban" OnClick="@(() => ElutasitasAsync(javaslat))">Elutasítás</MudButton>
+        }
+        else if (javaslat.LetrehozottRekordId.HasValue)
+        {
+            <MudText Typo="Typo.body2">Létrehozott rekord azonosítója: @javaslat.LetrehozottRekordId</MudText>
+        }
+    </MudPaper>
+}
+@if (!_folyamatban && _javaslatok.Count == 0)
+{
+    <MudText>Nincs megjeleníthető javaslat.</MudText>
+}
+
+@code {
+    private List<AiJavaslat> _javaslatok = new();
+    private Dictionary<long, HitelesitesStatusz?> _hitelesitesiEredmenyek = new();
+    private Dictionary<long, string> _hivatkozasok = new();
+    private Dictionary<long, List<MeresiPontSor>> _meresiElozetes = new();
+    private Dictionary<long, string> _meresiElozetesHibak = new();
+    private bool _folyamatban;
+    private bool _vanKovetkezo;
+    private int _lap;
+    private string? _userId;
+
+    private async Task ElozoLapAsync() { if (_lap > 0) _lap--; await BetoltesAsync(); }
+    private async Task KovetkezoLapAsync() { if (_vanKovetkezo) _lap++; await BetoltesAsync(); }
+
+    protected override async Task OnInitializedAsync()
+    {
+        _userId = (await Auth.GetAuthenticationStateAsync()).User.FindFirstValue(ClaimTypes.NameIdentifier);
+        await BetoltesAsync();
+    }
+
+    private async Task BetoltesAsync()
+    {
+        if (string.IsNullOrEmpty(_userId)) return;
+        _folyamatban = true;
+        try
+        {
+            using var scope = ScopeFactory.CreateScope();
+            var users = scope.ServiceProvider.GetRequiredService<Microsoft.AspNetCore.Identity.UserManager<Felhasznalo>>();
+            var service = scope.ServiceProvider.GetRequiredService<AiJavaslatService>();
+            var user = await users.FindByIdAsync(_userId);
+            if (user is null) throw new UnauthorizedAccessException("A felhasználó nem található.");
+            var tipusok = new List<string>();
+            if (await service.JogosultAsync(user, user.CegId, ModulJogosultsag.Ugyfelek)) tipusok.AddRange(new[] { "ugyfel", "telephely" });
+            if (await service.JogosultAsync(user, user.CegId, ModulJogosultsag.Meresek)) tipusok.Add("meres");
+            if (await service.JogosultAsync(user, user.CegId, ModulJogosultsag.Hitelesitesek)) tipusok.Add("hitelesites");
+            await using var db = await DbFactory.CreateDbContextAsync();
+            var lap = await db.AiJavaslatok.AsNoTracking().Where(j => j.TulajdonosId == _userId && j.CegId == user.CegId && tipusok.Contains(j.Tipus))
+                .OrderByDescending(j => j.Statusz == "Fuggoben").ThenByDescending(j => j.Id).Skip(_lap * 100).Take(101).ToListAsync();
+            _vanKovetkezo = lap.Count > 100;
+            _javaslatok = lap.Take(100).ToList();
+            _hitelesitesiEredmenyek = _javaslatok.ToDictionary(j => j.Id, _ => (HitelesitesStatusz?)null);
+            _meresiElozetes.Clear();
+            _meresiElozetesHibak.Clear();
+            await HivatkozasokBetolteseAsync(db, user.CegId);
+            foreach (var j in _javaslatok.Where(j => j.Tipus == "meres"))
+            {
+                try
+                {
+                    var adat = (AiJavaslatService.MeresAdatok)AiJavaslatService.Olvas(j.Tipus, j.AdatokJson);
+                    if (adat.MeresiPontok is not { Count: > 0 }) continue;
+                    await service.EllenorizKapcsolatokatAsync(adat, user.CegId);
+                    _meresiElozetes[j.Id] = (await service.MeresiAdatokOsszeallitasaAsync(adat)).MeresiPontok;
+                }
+                catch (ValidationException ex) { _meresiElozetesHibak[j.Id] = ex.Message; }
+            }
+        }
+        catch (Microsoft.Data.SqlClient.SqlException ex)
+        {
+            _javaslatok.Clear();
+            Logger.LogError(ex, "AI-javaslatok betöltése sikertelen");
+            Snackbar.Add("Az AI-javaslatok nem tölthetők be. Ellenőrizze az adatbázis telepítését.", Severity.Error);
+        }
+        catch (UnauthorizedAccessException ex) { _javaslatok.Clear(); Snackbar.Add(ex.Message, Severity.Error); }
+        catch (ValidationException ex) { _javaslatok.Clear(); Logger.LogError(ex, "Érvénytelen tárolt AI-javaslat"); Snackbar.Add("Egy tárolt javaslat adatai érvénytelenek; rendszergazdai ellenőrzés szükséges.", Severity.Error); }
+        finally { _folyamatban = false; }
+    }
+
+    private async Task HivatkozasokBetolteseAsync(CrmDbContext db, int cegId)
+    {
+        var adatok = new Dictionary<long, object>();
+        foreach (var j in _javaslatok)
+        {
+            try { adatok[j.Id] = AiJavaslatService.Olvas(j.Tipus, j.AdatokJson); }
+            catch (ValidationException ex) { _meresiElozetesHibak[j.Id] = ex.Message; }
+        }
+        var ugyfelIds = adatok.Values.Select(a => a switch { AiJavaslatService.TelephelyAdatok t => t.UgyfelId, AiJavaslatService.MeresAdatok m => m.UgyfelId, AiJavaslatService.HitelesitesAdatok h => h.UgyfelId, _ => 0 }).Where(id => id > 0).Distinct().ToList();
+        var telephelyIds = adatok.Values.Select(a => a switch { AiJavaslatService.MeresAdatok m => m.TelephelyId, AiJavaslatService.HitelesitesAdatok h => h.TelephelyId, _ => 0 }).Where(id => id > 0).Distinct().ToList();
+        var meresIds = adatok.Values.OfType<AiJavaslatService.MeresAdatok>().Select(m => m.MeresTipusId).Distinct().ToList();
+        var eszkozIds = adatok.Values.OfType<AiJavaslatService.HitelesitesAdatok>().Select(h => h.EszkozTipusId).Distinct().ToList();
+        var ugyfelek = await db.Ugyfelek.AsNoTracking().Where(u => u.CegId == cegId && u.Aktiv && ugyfelIds.Contains(u.Id)).ToDictionaryAsync(u => u.Id, u => u.Nev);
+        var telephelyek = await db.Telephelyek.AsNoTracking().Where(t => t.Aktiv && t.Ugyfel != null && t.Ugyfel.CegId == cegId && t.Ugyfel.Aktiv && telephelyIds.Contains(t.Id)).ToDictionaryAsync(t => t.Id, t => t.Nev);
+        var meresek = await db.MeresTipusok.AsNoTracking().Where(t => t.Aktiv && t.FoMeres && meresIds.Contains(t.Id)).ToDictionaryAsync(t => t.Id, t => t.Nev);
+        var eszkozok = await db.EszkozTipusok.AsNoTracking().Where(t => t.Aktiv && eszkozIds.Contains(t.Id)).ToDictionaryAsync(t => t.Id, t => t.Nev);
+        static string Nev(Dictionary<int, string> lista, int id) => lista.TryGetValue(id, out var nev) ? nev : "nem található vagy inaktív";
+        _hivatkozasok = adatok.ToDictionary(x => x.Key, x => x.Value switch
+        {
+            AiJavaslatService.TelephelyAdatok t => $"Ügyfél: {Nev(ugyfelek, t.UgyfelId)} (#{t.UgyfelId})",
+            AiJavaslatService.MeresAdatok m => $"Ügyfél: {Nev(ugyfelek, m.UgyfelId)} (#{m.UgyfelId}); telephely: {Nev(telephelyek, m.TelephelyId)} (#{m.TelephelyId}); mérés típusa: {Nev(meresek, m.MeresTipusId)} (#{m.MeresTipusId})",
+            AiJavaslatService.HitelesitesAdatok h => $"Ügyfél: {Nev(ugyfelek, h.UgyfelId)} (#{h.UgyfelId}); telephely: {Nev(telephelyek, h.TelephelyId)} (#{h.TelephelyId}); eszköz típusa: {Nev(eszkozok, h.EszkozTipusId)} (#{h.EszkozTipusId})",
+            _ => string.Empty
+        });
+    }
+
+    private static string FormazottAdatok(string json)
+    {
+        using var doc = JsonDocument.Parse(json);
+        return JsonSerializer.Serialize(doc, new JsonSerializerOptions { WriteIndented = true });
+    }
+
+    private async Task JovahagyasAsync(AiJavaslat javaslat)
+    {
+        if (string.IsNullOrEmpty(_userId) || _folyamatban) return;
+        var eredmeny = _hitelesitesiEredmenyek[javaslat.Id];
+        if (javaslat.Tipus == "hitelesites" && !eredmeny.HasValue)
+        {
+            Snackbar.Add("Válassza ki az ellenőrzött hitelesítési eredményt.", Severity.Warning);
+            return;
+        }
+        if (await DialogService.ShowMessageBox("Jóváhagyás", "Ellenőrizte az adatokat, és létrehozza a CRM-rekordot?", yesText: "Jóváhagyás", cancelText: "Mégsem") != true) return;
+        _folyamatban = true;
+        try
+        {
+            using var scope = ScopeFactory.CreateScope();
+            var service = scope.ServiceProvider.GetRequiredService<AiJavaslatService>();
+            var id = await service.JovahagyAsync(javaslat.Id, _userId, eredmeny);
+            Logger.LogInformation("AI javaslat jóváhagyva: {Id}, felhasználó {UserId}, rekord {RekordId}", javaslat.Id, _userId, id);
+            Snackbar.Add($"Jóváhagyva. Létrehozott rekord: {id}.", Severity.Success);
+        }
+        catch (ValidationException ex) { Snackbar.Add(ex.Message, Severity.Error); }
+        catch (UnauthorizedAccessException ex) { Snackbar.Add(ex.Message, Severity.Error); }
+        catch (DbUpdateException ex) { Logger.LogError(ex, "AI javaslat jóváhagyása sikertelen: {Id}", javaslat.Id); Snackbar.Add("A jóváhagyás sikertelen; ellenőrizze a javaslat állapotát újrapróbálkozás előtt.", Severity.Error); }
+        catch (Microsoft.Data.SqlClient.SqlException ex) { Logger.LogError(ex, "AI javaslat jóváhagyása sikertelen: {Id}", javaslat.Id); Snackbar.Add("Adatbázishiba a jóváhagyás során; ellenőrizze a javaslat állapotát újrapróbálkozás előtt.", Severity.Error); }
+        finally { _folyamatban = false; }
+        await BetoltesAsync();
+    }
+
+    private async Task ElutasitasAsync(AiJavaslat javaslat)
+    {
+        if (string.IsNullOrEmpty(_userId) || _folyamatban) return;
+        if (await DialogService.ShowMessageBox("Elutasítás", "Elutasítja ezt a javaslatot?", yesText: "Elutasítás", cancelText: "Mégsem") != true) return;
+        _folyamatban = true;
+        try
+        {
+            using var scope = ScopeFactory.CreateScope();
+            var db = scope.ServiceProvider.GetRequiredService<CrmDbContext>();
+            var service = scope.ServiceProvider.GetRequiredService<AiJavaslatService>();
+            var users = scope.ServiceProvider.GetRequiredService<Microsoft.AspNetCore.Identity.UserManager<Felhasznalo>>();
+            var user = await users.FindByIdAsync(_userId);
+            if (user is null || !await service.JogosultAsync(user, javaslat.CegId, AiJavaslatService.Modul(javaslat.Tipus))) throw new UnauthorizedAccessException("A felhasználó már nem jogosult a javaslat kezelésére.");
+            var count = await db.AiJavaslatok.Where(j => j.Id == javaslat.Id && j.TulajdonosId == _userId && j.Statusz == "Fuggoben")
+                .ExecuteUpdateAsync(s => s.SetProperty(j => j.Statusz, "Elutasitva").SetProperty(j => j.ElbiraloId, _userId).SetProperty(j => j.Elbiralva, DateTime.UtcNow));
+            if (count != 1) throw new ValidationException("A javaslat már elbírálásra került.");
+            Logger.LogInformation("AI javaslat elutasítva: {Id}, felhasználó {UserId}", javaslat.Id, _userId);
+            Snackbar.Add("Javaslat elutasítva.", Severity.Success);
+        }
+        catch (ValidationException ex) { Snackbar.Add(ex.Message, Severity.Error); }
+        catch (UnauthorizedAccessException ex) { Snackbar.Add(ex.Message, Severity.Error); }
+        catch (Microsoft.Data.SqlClient.SqlException ex) { Logger.LogError(ex, "AI javaslat elutasítása sikertelen: {Id}", javaslat.Id); Snackbar.Add("Az elutasítás nem menthető.", Severity.Error); }
+        finally { _folyamatban = false; }
+        await BetoltesAsync();
+    }
+}

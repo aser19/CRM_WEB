@@ -6,6 +6,7 @@
 @using BiztvillCRM.Services
 @inject IMellekletJegyzokonyvService MellekletService
 @inject IMeresService MeresService
+@inject IMeresTipusService MeresTipusService
 @inject IEszkozService EszkozService
 @inject IKalibracioService KalibracioService
 @inject ISnackbar Snackbar
@@ -13,6 +14,8 @@
 @inject IJSRuntime JS
 @inject IHvmPdfService HvmPdfService
 @inject IFelulvizsgaloService FelulvizsgaloService
+@inject IVizsgalatiSablonService VizsgalatiSablonService
+@inject ITenantService TenantService
 @inject IDialogService DialogService
 
 <PageTitle>Hibavédelmi mérési jegyzőkönyv</PageTitle>
@@ -34,6 +37,26 @@ else
             @_melleklet.Szam
         </MudChip>
     </MudText>
+
+    @if (_vizsgalatiSablonok.Count > 0)
+    {
+        <MudPaper Class="pa-3 mb-4" Elevation="1">
+            <MudStack Row="true" AlignItems="AlignItems.Center" Spacing="2">
+                <MudSelect T="int?" @bind-Value="_kivalasztottSablonId" Label="VBF-jegyzőkönyv sablon betöltése"
+                           Variant="Variant.Outlined" Clearable="true" Class="flex-grow-1">
+                    @foreach (var sablon in _vizsgalatiSablonok)
+                    {
+                        <MudSelectItem T="int?" Value="@sablon.Id">@sablon.MeresTipus?.Nev – @sablon.Nev</MudSelectItem>
+                    }
+                </MudSelect>
+                <MudButton Variant="Variant.Filled" Color="Color.Primary"
+                           StartIcon="@Icons.Material.Filled.Download"
+                           Disabled="@(!_kivalasztottSablonId.HasValue || _feldolgozas)"
+                           OnClick="SablonBetolteseAsync">Betöltés</MudButton>
+            </MudStack>
+            <MudText Typo="Typo.caption" Class="mt-1">Az időszakos és használatbavételt megelőző VBF-hez készült közös sablonok. Betöltéskor a közös mérési pontok, műszerek és felülvizsgálói adatok cserélődnek.</MudText>
+        </MudPaper>
+    }
 
     @* === 1. OLDAL: FEJLAP === *@
     <MudPaper Class="pa-4 mb-4" Elevation="2">
@@ -59,13 +82,13 @@ else
                               HelperText="pl. BVP-MNB-0210" />
             </MudItem>
             <MudItem xs="12" md="4">
-                <MudDatePicker @bind-Date="_meresIdeje"
+                <MudDatePicker PickerVariant="PickerVariant.Dialog" @bind-Date="_meresIdeje"
                                Label="Mérés ideje"
                                Variant="Variant.Outlined"
                                DateFormat="yyyy.MM.dd" />
             </MudItem>
             <MudItem xs="12" md="4">
-                <MudDatePicker @bind-Date="_keszitesDatum"
+                <MudDatePicker PickerVariant="PickerVariant.Dialog" @bind-Date="_keszitesDatum"
                                Label="Készítés dátuma"
                                Variant="Variant.Outlined"
                                DateFormat="yyyy.MM.dd" />
@@ -159,6 +182,8 @@ else
     <MeresiPontLista MeresiPontok="_adatok.MeresiPontok"
                      RendszerTipus="@(_foAdatok.MeresiRendszerTipus ?? "TN")"
                      OnChange="StateHasChanged"
+                     ZarlatiAramEllenorzesEnabled="@_adatok.ZarlatiAramEllenorzesEnabled"
+                     ZarlatiAramEllenorzesEnabledChanged="@((bool v) => _adatok.ZarlatiAramEllenorzesEnabled = v)"
                      EgyszeruMod="true" />
 
     @* === GOMBOK === *@
@@ -228,6 +253,8 @@ else
     private List<Eszkoz> _muszerek = new();
     private List<int?> _kivalasztottMuszerIds = new() { null, null, null };
     private List<Felulvizsgalo> _felulvizsgalok = new();
+    private List<VizsgalatiSablon> _vizsgalatiSablonok = [];
+    private int? _kivalasztottSablonId;
     private int? _kivalasztottFelulvizsgaloId;
 
     private async Task OnFelulvizsgaloValtozasAsync(int? felulvizsgaloId)
@@ -260,6 +287,19 @@ else
                     foMeres.JegyzokonyvAdatokJson) ?? new JegyzokonyvAdatok();
             }
 
+            string? foJelentesTipus = null;
+            if (foMeres != null)
+            {
+                var foTipus = await MeresTipusService.GetByIdAsync(foMeres.MeresTipusId);
+                foJelentesTipus = (foTipus?.Nev ?? "").Contains("időszakos", StringComparison.OrdinalIgnoreCase)
+                    ? "Időszakos felülvizsgálat"
+                    : "Használatba vételt megelőző";
+                var cegId = TenantService.IsInRole(FelhasznaloSzerepkor.Admin)
+                    ? (int?)null
+                    : TenantService.GetCurrentCegId();
+                _vizsgalatiSablonok = await VizsgalatiSablonService.GetVbfSablonokAsync(cegId);
+            }
+
             if (!string.IsNullOrWhiteSpace(_melleklet.AdatokJson))
             {
                 _adatok = System.Text.Json.JsonSerializer.Deserialize<HvmAdatok>(_melleklet.AdatokJson) ?? new HvmAdatok();
@@ -276,6 +316,9 @@ else
                 if (string.IsNullOrWhiteSpace(_adatok.MeresiRendszerTipus)) _adatok.MeresiRendszerTipus = _foAdatok.MeresiRendszerTipus ?? "TN";
                 if (string.IsNullOrWhiteSpace(_adatok.FelulvizsgaloNev)) _adatok.FelulvizsgaloNev = _foAdatok.FelulvizsgaloNev;
                 if (string.IsNullOrWhiteSpace(_adatok.MeresHelye)) _adatok.MeresHelye = _foAdatok.VizsgalatHelye;
+                if (foJelentesTipus != null &&
+                    (string.IsNullOrWhiteSpace(_adatok.JelentesTipus) || _adatok.JelentesTipus == "Használatba vételt megelőző"))
+                    _adatok.JelentesTipus = foJelentesTipus;
             }
             else
             {
@@ -287,6 +330,7 @@ else
                 _adatok.MeresiRendszerTipus = _foAdatok.MeresiRendszerTipus ?? "TN";
                 _adatok.FelulvizsgaloNev = _foAdatok.FelulvizsgaloNev;
                 _adatok.MeresHelye = _foAdatok.VizsgalatHelye;
+                if (foJelentesTipus != null) _adatok.JelentesTipus = foJelentesTipus;
                 if (foMeres != null)
                 {
                     _adatok.MeresIdeje = foMeres.Datum;
@@ -321,6 +365,64 @@ else
 
         // ÚJ: 2 percenkénti automatikus "pillanatfelvétel" mentés indítása
         _autoMentesTimer = new System.Threading.Timer(async _ => await AutoMentesAsync(), null, TimeSpan.FromMinutes(2), TimeSpan.FromMinutes(2));
+    }
+
+    private async Task SablonBetolteseAsync()
+    {
+        var sablon = _vizsgalatiSablonok.FirstOrDefault(s => s.Id == _kivalasztottSablonId);
+        if (sablon is null)
+        {
+            Snackbar.Add("Válassz egy betölthető VBF-sablont!", Severity.Warning);
+            return;
+        }
+        if (string.IsNullOrWhiteSpace(sablon.AdatokJson))
+        {
+            Snackbar.Add("A kiválasztott sablon nem tartalmaz betölthető adatokat.", Severity.Error);
+            return;
+        }
+
+        JegyzokonyvAdatok? sablonAdatok;
+        try
+        {
+            sablonAdatok = System.Text.Json.JsonSerializer.Deserialize<JegyzokonyvAdatok>(
+                sablon.AdatokJson,
+                new System.Text.Json.JsonSerializerOptions { PropertyNameCaseInsensitive = true });
+        }
+        catch (System.Text.Json.JsonException ex)
+        {
+            Snackbar.Add($"A sablon adatai nem tölthetők be: {ex.Message}", Severity.Error);
+            return;
+        }
+        if (sablonAdatok is null)
+        {
+            Snackbar.Add("A sablon adatai üresek, ezért nem tölthetők be.", Severity.Error);
+            return;
+        }
+
+        _adatok.FelelosNev = sablonAdatok.FelulvizsgaloNev;
+        _adatok.FelelosVegzettseg = sablonAdatok.FelulvizsgaloKepzes;
+        _adatok.FelelosBizonyitvany = sablonAdatok.FelulvizsgaloBizonyitvany;
+        _adatok.SegitoNev = sablonAdatok.SegitoFelulvizsgalo;
+        _adatok.SegitoVegzettseg = sablonAdatok.SegitoKepzes;
+        _adatok.SegitoBizonyitvany = sablonAdatok.SegitoBizonyitvany;
+        _adatok.KapcsolatTarto = sablonAdatok.KapcsolatTarto;
+        _adatok.UzemiKisero = sablonAdatok.UzemiKisero;
+        _adatok.MeresiRendszerTipus = sablonAdatok.MeresiRendszerTipus;
+        _adatok.ZarlatiAramEllenorzesEnabled = sablonAdatok.ZarlatiAramEllenorzesEnabled;
+        _adatok.MeresiPontok = System.Text.Json.JsonSerializer.Deserialize<List<MeresiPontSor>>(
+            System.Text.Json.JsonSerializer.Serialize(sablonAdatok.MeresiPontok)) ?? [];
+        _adatok.Muszerek = (sablonAdatok.Muszerek ?? [])
+            .Take(3)
+            .Select(m => new MuszerSor
+            {
+                EszkozId = m.EszkozId,
+                Tipus = $"{m.Tipus} {m.GyariSzam}".Trim(),
+                Kalibralas = m.Kalibralas
+            }).ToList();
+        _kivalasztottMuszerIds = _adatok.Muszerek.Select(m => m.EszkozId).ToList();
+        while (_kivalasztottMuszerIds.Count < 3) _kivalasztottMuszerIds.Add(null);
+        _kivalasztottFelulvizsgaloId = _felulvizsgalok.FirstOrDefault(f => f.Nev == _adatok.FelelosNev)?.Id;
+        Snackbar.Add($"Sablon betöltve: {sablon.Nev}", Severity.Success);
     }
 
     /// <summary>Periodikusan (2 percenként) elmenti a HVM melléklet aktuális állapotát, "Kész" jelölés nélkül,

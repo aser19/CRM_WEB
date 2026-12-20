@@ -1,0 +1,161 @@
+@using BiztvillCRM.Shared.Models
+
+<MudText Typo="Typo.subtitle1" Class="mb-2">
+    <MudIcon Icon="@Icons.Material.Filled.ElectricalServices" Class="mr-1" />
+    Villamos berendezés szigetelési ellenállás mérési jegyzőkönyv
+</MudText>
+<MudAlert Severity="Severity.Info" Dense="true" Class="mb-3">
+    A mért értékek Ω-ban értendők. A minősítéshez kábelhossz, hőmérséklet, feszültségosztály, keresztmetszet és érszám szükséges; hiányzó adatoknál a sor nem értékelt.
+</MudAlert>
+
+@for (int i = 0; i < Sorok.Count; i++)
+{
+    var sor = Sorok[i];
+    var ertekeles = SzigetelesErtekeles.Kiertekel(sor);
+    <MudPaper Class="pa-3 mb-3"
+              Style="@(i % 2 == 0 ? "background-color:#f5f5f5;" : "background-color:#ffffff;")"
+              Outlined="true">
+        <MudGrid Spacing="2" AlignItems="AlignItems.Center">
+            <MudItem xs="6" sm="1">
+                <MudText Typo="Typo.caption">Sorszám</MudText>
+                <MudText Typo="Typo.body1"><b>@sor.Sorsz</b></MudText>
+            </MudItem>
+            <MudItem xs="12" sm="2">
+                <MudTextField @bind-Value="sor.Megnevezes" Label="Megnevezés" Variant="Variant.Outlined" Margin="Margin.Dense" Placeholder="pl. 1. szivattyú / I" />
+            </MudItem>
+            <MudItem xs="6" sm="2">
+                <MudTextField @bind-Value="sor.Helye" Label="Helye" Variant="Variant.Outlined" Margin="Margin.Dense" Placeholder="pl. Gépház" />
+            </MudItem>
+            <MudItem xs="6" sm="1">
+                <MudTextField @bind-Value="sor.Jele" Label="Jele" Variant="Variant.Outlined" Margin="Margin.Dense" Placeholder="pl. SZ1/1" />
+            </MudItem>
+            <MudItem xs="6" sm="1">
+                <MudTextField @bind-Value="sor.UNevl" Label="Unévl [V]" Variant="Variant.Outlined" Margin="Margin.Dense" MaxLength="5" />
+            </MudItem>
+            <MudItem xs="6" sm="1">
+                <MudSelect T="string" @bind-Value="sor.UVizsg" Label="Uvizsg [V]" Variant="Variant.Outlined" Margin="Margin.Dense" Dense="true">
+                    @foreach (var opcio in UVizsgOpciok)
+                    {
+                        <MudSelectItem Value="@opcio">@opcio</MudSelectItem>
+                    }
+                </MudSelect>
+            </MudItem>
+            <MudItem xs="6" sm="1">
+                <MudText Typo="Typo.caption">Minősítés</MudText>
+                <MudText Typo="Typo.body2"><b>@ertekeles.Minosites</b></MudText>
+            </MudItem>
+            <MudItem xs="12" sm="3" Class="d-flex justify-end ga-1">
+                <MudIconButton Icon="@Icons.Material.Filled.ContentCopy" Size="Size.Small" Color="Color.Primary"
+                               Title="Sor másolása"
+                               OnClick="@(() => SorMasolasa(sor))" />
+                <MudIconButton Icon="@Icons.Material.Filled.Delete" Size="Size.Small" Color="Color.Error"
+                               Title="Sor törlése"
+                               OnClick="@(() => SorTorlese(sor))" />
+            </MudItem>
+
+            <MudItem xs="12" sm="6" md="2">
+                <MudNumericField T="decimal?" @bind-Value="sor.KabelHosszMeter" Label="Kábel hossza [m]" Culture="@System.Globalization.CultureInfo.GetCultureInfo("hu-HU")" Variant="Variant.Outlined" Margin="Margin.Dense" />
+            </MudItem>
+            <MudItem xs="12" sm="6" md="2">
+                <MudNumericField T="decimal?" @bind-Value="sor.KabelHomerseklet" Label="Kábel hőmérséklete [°C]" Culture="@System.Globalization.CultureInfo.GetCultureInfo("hu-HU")" Variant="Variant.Outlined" Margin="Margin.Dense" />
+            </MudItem>
+            <MudItem xs="12" sm="6" md="2">
+                <MudSelect T="string" @bind-Value="sor.KabelFeszultseg" Label="Kábel U₀/U [kV]" Variant="Variant.Outlined" Margin="Margin.Dense">
+                    <MudSelectItem Value="@SzigetelesErtekeles.Kisfeszultseg">0,6/1</MudSelectItem>
+                    <MudSelectItem Value="@SzigetelesErtekeles.Kozepfeszultseg">3,6/6</MudSelectItem>
+                </MudSelect>
+            </MudItem>
+            <MudItem xs="12" sm="6" md="2">
+                <MudSelect T="int?" @bind-Value="sor.KabelKeresztmetszet" Label="Keresztmetszet [mm²]" Variant="Variant.Outlined" Margin="Margin.Dense">
+                    @foreach (var keresztmetszet in SzigetelesErtekeles.Keresztmetszetek)
+                    {
+                        <MudSelectItem T="int?" Value="@((int?)keresztmetszet)">@keresztmetszet</MudSelectItem>
+                    }
+                </MudSelect>
+            </MudItem>
+            <MudItem xs="12" sm="6" md="2">
+                <MudNumericField T="int?" @bind-Value="sor.KabelErekSzama" Label="Erek száma" Variant="Variant.Outlined" Margin="Margin.Dense" />
+            </MudItem>
+            <MudItem xs="12">
+                <MudDivider Class="my-1" />
+                <MudText Typo="Typo.caption" Class="mb-1">Mért érték [Ω]</MudText>
+                <MudGrid Spacing="1">
+                    <MudItem xs="6" sm="2" md="1"><MudTextField @bind-Value="sor.L1N" Label="L1-N" Variant="Variant.Outlined" Margin="Margin.Dense" /></MudItem>
+                    <MudItem xs="6" sm="2" md="1"><MudTextField @bind-Value="sor.L2N" Label="L2-N" Variant="Variant.Outlined" Margin="Margin.Dense" /></MudItem>
+                    <MudItem xs="6" sm="2" md="1"><MudTextField @bind-Value="sor.L3N" Label="L3-N" Variant="Variant.Outlined" Margin="Margin.Dense" /></MudItem>
+                    <MudItem xs="6" sm="2" md="1"><MudTextField @bind-Value="sor.PeL1" Label="PE-L1" Variant="Variant.Outlined" Margin="Margin.Dense" /></MudItem>
+                    <MudItem xs="6" sm="2" md="1"><MudTextField @bind-Value="sor.PeL2" Label="PE-L2" Variant="Variant.Outlined" Margin="Margin.Dense" /></MudItem>
+                    <MudItem xs="6" sm="2" md="1"><MudTextField @bind-Value="sor.PeL3" Label="PE-L3" Variant="Variant.Outlined" Margin="Margin.Dense" /></MudItem>
+                    <MudItem xs="6" sm="2" md="1"><MudTextField @bind-Value="sor.PeN" Label="PE-N" Variant="Variant.Outlined" Margin="Margin.Dense" /></MudItem>
+                    <MudItem xs="6" sm="2" md="1"><MudTextField @bind-Value="sor.L1L2" Label="L1-L2" Variant="Variant.Outlined" Margin="Margin.Dense" /></MudItem>
+                    <MudItem xs="6" sm="2" md="1"><MudTextField @bind-Value="sor.L1L3" Label="L1-L3" Variant="Variant.Outlined" Margin="Margin.Dense" /></MudItem>
+                    <MudItem xs="6" sm="2" md="1"><MudTextField @bind-Value="sor.L2L3" Label="L2-L3" Variant="Variant.Outlined" Margin="Margin.Dense" /></MudItem>
+                    <MudItem xs="6" sm="2" md="1"><MudTextField @bind-Value="sor.L123N" Label="L1,2,3-N" Variant="Variant.Outlined" Margin="Margin.Dense" /></MudItem>
+                    <MudItem xs="6" sm="2" md="1"><MudTextField @bind-Value="sor.PeL123N" Label="PE-L1,2,3,N" Variant="Variant.Outlined" Margin="Margin.Dense" /></MudItem>
+                    <MudItem xs="6" sm="2" md="1"><MudTextField @bind-Value="sor.PeL123" Label="PE-L1,2,3" Variant="Variant.Outlined" Margin="Margin.Dense" /></MudItem>
+                </MudGrid>
+                @if (ertekeles.HomersekletTenyezo.HasValue && ertekeles.Hatarertek.HasValue)
+                {
+                    <MudText Typo="Typo.caption">Hőmérsékleti tényező: @SzigetelesErtekeles.Formaz(ertekeles.HomersekletTenyezo.Value); határérték: @SzigetelesErtekeles.Formaz(ertekeles.Hatarertek.Value) MΩ·km</MudText>
+                    <MudText Typo="Typo.body2">Korrigált értékek [MΩ·km]: @string.Join("; ", ertekeles.Ertekek.Select(e => $"{e.Nev}: {(e.AlsoHatar ? ">" : "")}{SzigetelesErtekeles.Formaz(e.Korrigalt!.Value)}"))</MudText>
+                }
+                @if (ertekeles.Hiba != null)
+                {
+                    <MudAlert Severity="Severity.Warning" Dense="true">@ertekeles.Hiba</MudAlert>
+                }
+            </MudItem>
+        </MudGrid>
+    </MudPaper>
+}
+
+<MudStack Row="true" Spacing="2" Class="mt-3">
+    <MudButton Variant="Variant.Outlined" Color="Color.Success" StartIcon="@Icons.Material.Filled.Add"
+               OnClick="UjSorHozzaadas">
+        Sor hozzáadása
+    </MudButton>
+    @if (Sorok.Any())
+    {
+        <MudButton Variant="Variant.Outlined" Color="Color.Error" StartIcon="@Icons.Material.Filled.Delete"
+                   OnClick="@(() => SorTorlese(Sorok.Last()))">
+            Utolsó sor törlése
+        </MudButton>
+    }
+</MudStack>
+
+@code {
+    private static readonly string[] UVizsgOpciok = { "250", "500", "1000", "2500", "5kV", "10kV", "15kV", "20kV", "25kV" };
+
+    [Parameter]
+    public List<SzigetelesSor> Sorok { get; set; } = new();
+
+    [Parameter]
+    public EventCallback<List<SzigetelesSor>> SorokChanged { get; set; }
+
+    private void UjSorHozzaadas()
+    {
+        Sorok.Add(new SzigetelesSor { Sorsz = Sorok.Count + 1 });
+        SorokChanged.InvokeAsync(Sorok);
+    }
+
+    private void SorMasolasa(SzigetelesSor sor)
+    {
+        var index = Sorok.IndexOf(sor);
+        var masolat = sor.Masolat(index + 2);
+        Sorok.Insert(index + 1, masolat);
+        for (int i = 0; i < Sorok.Count; i++)
+        {
+            Sorok[i].Sorsz = i + 1;
+        }
+        SorokChanged.InvokeAsync(Sorok);
+    }
+
+    private void SorTorlese(SzigetelesSor sor)
+    {
+        Sorok.Remove(sor);
+        for (int i = 0; i < Sorok.Count; i++)
+        {
+            Sorok[i].Sorsz = i + 1;
+        }
+        SorokChanged.InvokeAsync(Sorok);
+    }
+}

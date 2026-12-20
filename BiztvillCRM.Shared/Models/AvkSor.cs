@@ -44,18 +44,18 @@ public class AvkSor
     /// <summary>Igaz, ha 4 pólusú (háromfázisú mérés szükséges)</summary>
     public bool IsNegyPolus => Polusszam == "4";
 
-    /// <summary>Word-be kerülő IΔn mért érték</summary>
-    public string IDnMertWord => IsNegyPolus
+    /// <summary>IΔn mért érték PDF-megjelenítéshez</summary>
+    public string IDnMertPdf => IsNegyPolus
         ? $"L1: {IDnMertL1} / L2: {IDnMertL2} / L3: {IDnMertL3}"
         : IDnMert;
 
-    /// <summary>Word-be kerülő összesített t1x érték</summary>
-    public string T1xWord => IsNegyPolus
+    /// <summary>Összesített t1x érték PDF-megjelenítéshez</summary>
+    public string T1xPdf => IsNegyPolus
         ? $"L1: {T1xL1} / L2: {T1xL2} / L3: {T1xL3}"
         : T1x;
 
-    /// <summary>Word-be kerülő összesített t5x érték</summary>
-    public string T5xWord => IsNegyPolus
+    /// <summary>Összesített t5x érték PDF-megjelenítéshez</summary>
+    public string T5xPdf => IsNegyPolus
         ? $"L1: {T5xL1} / L2: {T5xL2} / L3: {T5xL3}"
         : T5x;
 

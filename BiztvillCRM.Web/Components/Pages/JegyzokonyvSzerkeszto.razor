@@ -9,7 +9,6 @@
 @inject IUgyfelService UgyfelService
 @inject ITelephelyService TelephelyService
 @inject IMeresTipusService MeresTipusService
-@inject IJegyzokonyvWordService JegyzokonyvWordService
 @inject IHordozhatoPdfService HordozhatoPdfService
 @inject IJegyzokonyvJogosultsagService JogosultsagService
 @inject IFelulvizsgaloService FelulvizsgaloService
@@ -25,7 +24,6 @@
 @inject IJegyzokonyvOcrService OcrService
 @inject IMellekletJegyzokonyvService MellekletService
 @inject IJegyzokonyvSablonService JegyzokonyvSablonService
-@inject ISablonService SablonService
 @inject IVizsgalatiSablonService VizsgalatiSablonService
 @inject IDialogService DialogService
 @implements IDisposable
@@ -36,6 +34,11 @@
     <MudIcon Icon="@Icons.Material.Filled.Description" Class="mr-2" />
     Jegyzőkönyv szerkesztő
 </MudText>
+
+@if (_autoMentesHiba is not null)
+{
+    <MudAlert Severity="Severity.Error" Class="mb-4">Az automatikus mentés nem sikerült: @_autoMentesHiba</MudAlert>
+}
 
 <MudStepper @ref="_stepper" @bind-ActiveIndex="_activeStep" Linear="false" Color="Color.Primary">
     <ActionContent Context="stepperContext">
@@ -95,6 +98,20 @@
                     }
                 </MudSelect>
             </MudItem>
+                @if (_elerhetoCegek.Count > 1)
+                {
+                    <MudItem xs="12" md="6">
+                        <MudSelect T="int" Value="_kivalasztottKibocsatoCegId" Label="Kibocsátó cég *"
+                                   ValueChanged="OnKibocsatoCegValtozasAsync" Variant="Variant.Outlined"
+                                   AnchorOrigin="Origin.BottomCenter"
+                                   ToStringFunc="@(id => _elerhetoCegek.FirstOrDefault(c => c.Id == id)?.Nev ?? "")">
+                            @foreach (var c in _elerhetoCegek)
+                            {
+                                <MudSelectItem Value="@c.Id">@c.Nev</MudSelectItem>
+                            }
+                        </MudSelect>
+                    </MudItem>
+                }
                 @if (_vizsgalatiKategoriak.Count > 0)
                 {
                     <MudItem xs="12" md="6">
@@ -139,6 +156,7 @@
                     <MudStack Row="true" AlignItems="AlignItems.Center" Spacing="1">
                         <MudSelect T="int" Value="_kivalasztottTelephelyId" ValueChanged="OnTelephelyValtozas" Label="Telephely *"
                                    Variant="Variant.Outlined" Disabled="@(_szurtTelephelyek.Count == 0)"
+                                   HelperText="A kapcsolt mellékletek telephelye is változik; szöveges helyszín- és mérési adataikat ellenőrizni kell."
                                    ToStringFunc="@(id => _szurtTelephelyek.FirstOrDefault(t => t.Id == id)?.Nev ?? "")"
                                    Style="flex:1;">
                             @foreach (var telephely in _szurtTelephelyek)
@@ -160,7 +178,7 @@
                 </MudItem>
                 
                 <MudItem xs="12" md="6">
-                    <MudDatePicker Date="_vizsgalatDatum"
+                    <MudDatePicker PickerVariant="PickerVariant.Dialog" Date="_vizsgalatDatum"
                                    DateChanged="OnVizsgalatDatumValtozas"
                                    Label="Vizsgálat dátuma *"
                                    Variant="Variant.Outlined" DateFormat="yyyy.MM.dd" />
@@ -473,6 +491,23 @@
                             Tovább az Rb felülvizsgálati lap kitöltéséhez
                         </MudButton>
                     }
+                    else if (GetAktualisTipusKod() == "SZI")
+                    {
+                        @if (!MeresId.HasValue || MeresId.Value <= 0)
+                        {
+                            <MudAlert Severity="Severity.Info" Dense="true">
+                                SZI mellékletet csak meglévő főjegyzőkönyvhöz lehet hozzáadni. Nyisd meg a főjegyzőkönyvet, és a Mellékletek résznél jelöld be a szigetelési ellenállás mérést.
+                            </MudAlert>
+                        }
+                        else
+                        {
+                            <MudButton Variant="Variant.Filled" Color="Color.Primary"
+                                       OnClick="Lepes2SziTovabbAsync"
+                                       EndIcon="@Icons.Material.Filled.ArrowForward">
+                                Tovább a szigetelési ellenállás mérés kitöltéséhez
+                            </MudButton>
+                        }
+                    }
                     else if (IsHordozhatoTipus())
                     {
                         <MudButton Variant="Variant.Filled" Color="Color.Primary"
@@ -561,11 +596,7 @@
                                Disabled="_feldolgozas">
                         Mentés és félbehagyás
                     </MudButton>
-                    <MudButton Variant="Variant.Filled" Color="Color.Primary" Size="Size.Large"
-                               StartIcon="@Icons.Material.Filled.Download" OnClick="LetoltesAsync"
-                               Disabled="_feldolgozas">
-                        @(_feldolgozas ? "Generálás..." : "Letöltés (Word)")
-                    </MudButton>
+
                 </MudItem>
 
 
@@ -756,6 +787,7 @@
     private System.Threading.Timer? _autoMentesTimer;
     private DateTime? _utolsoAutoMentes;
     private bool _autoMentesFolyamatban;
+    private string? _autoMentesHiba;
 
     // A meglévő változók mellé (586. sor környéke)
     private List<MeresTipus> _tipusok = [];
@@ -780,6 +812,9 @@
     private string? _kivalasztottTipusNev;
     private int _kivalasztottUgyfelId;
     private int _kivalasztottTelephelyId;
+    private List<Ceg> _elerhetoCegek = [];
+    private int _kivalasztottKibocsatoCegId;
+    private int? KibocsatoCegIdMentesre => _elerhetoCegek.Count > 1 ? _kivalasztottKibocsatoCegId : null;
     private DateTime? _vizsgalatDatum = DateTime.Today;
     private bool _feldolgozas;
     private List<string> _vizsgalatiKategoriak = [];
@@ -820,14 +855,27 @@
         _segitoValaszthatoFelulvizsgalok = await FelulvizsgaloService.GetAllAsync();
         _muszerek = await EszkozService.GetAllAsync();
 //        _osszesTipus = _tipusok;
-        _sablonok = await SablonService.GetAllAsync();
 
-        _adatok.Eredmeny = "MEGFELELT";
-        _adatok.VegsoMinosites = "MEGFELELT";
+        if (!MeresId.HasValue)
+        {
+            _adatok.Eredmeny = "MEGFELELT";
+            _adatok.VegsoMinosites = "MEGFELELT";
+        }
 
         var cegId = TenantService.GetCurrentCegId();
         var ceg = await CegService.GetByIdAsync(cegId);
         _cegMatricaElotag = ceg?.MatricaElotag;
+
+        var elerhetoCegIds = await TenantService.GetElerhhetoCegIdsAsync();
+        if (elerhetoCegIds.Count > 1)
+        {
+            var osszesCeg = await CegService.GetAllAsync(csakAktiv: false);
+            _elerhetoCegek = osszesCeg
+                .Where(c => elerhetoCegIds.Contains(c.Id))
+                .OrderBy(c => c.Id == cegId ? 0 : 1)
+                .ThenBy(c => c.Nev)
+                .ToList();
+        }
 
         int? kibocsatoCegId = null;
         if (MeresId.HasValue)
@@ -836,7 +884,8 @@
             kibocsatoCegId = elozetesMeres?.KibocsatoCegId;
         }
 
-        await BetoltCegAdatokAsync(kibocsatoCegId);
+        _kivalasztottKibocsatoCegId = kibocsatoCegId ?? cegId;
+        await BetoltCegAdatokAsync(kibocsatoCegId ?? cegId);
 
         if (MeresId.HasValue)
         {
@@ -857,6 +906,8 @@
             return;
         if (_kivalasztottTipusId == 0 || _kivalasztottUgyfelId == 0)
             return;
+        if ((!MeresId.HasValue || MeresId.Value <= 0) && GetAktualisTipusKod() == "SZI")
+            return;
 
         try
         {
@@ -867,7 +918,7 @@
                 if (_ujonnanMentettMeresId.HasValue)
                 {
                     await MeresService.MentesJegyzokonyvAdatokkalEsStatuszAsync(
-                        _ujonnanMentettMeresId.Value, _adatok, MeresStatusz.Folyamatban, _adatok.Eredmeny);
+                        _ujonnanMentettMeresId.Value, _adatok, MeresStatusz.Folyamatban, _adatok.Eredmeny, _kivalasztottUgyfelId, _kivalasztottTelephelyId);
                 }
                 else
                 {
@@ -878,6 +929,7 @@
                         MeresTipusId = _kivalasztottTipusId,
                         Datum = _vizsgalatDatum ?? DateTime.Today,
                         MeresStatusz = MeresStatusz.Folyamatban,
+                        KibocsatoCegId = KibocsatoCegIdMentesre,
                         JegyzokonyvAdatokJson = System.Text.Json.JsonSerializer.Serialize(_adatok)
                     };
                     ujMeres = await MeresService.CreateAsync(ujMeres);
@@ -887,14 +939,15 @@
             else
             {
                 await MeresService.MentesJegyzokonyvAdatokkalEsStatuszAsync(
-                    MeresId.Value, _adatok, MeresStatusz.Folyamatban, _adatok.Eredmeny);
+                    MeresId.Value, _adatok, MeresStatusz.Folyamatban, _adatok.Eredmeny, _kivalasztottUgyfelId, _kivalasztottTelephelyId);
             }
 
             _utolsoAutoMentes = DateTime.Now;
+            _autoMentesHiba = null;
         }
-        catch
+        catch (Exception ex)
         {
-            // Az automatikus mentés hibáját nem szükséges megszakítani a felhasználó munkáját - csendben kihagyjuk.
+            _autoMentesHiba = ex.Message;
         }
         finally
         {
@@ -1066,7 +1119,7 @@
                 if (_ujonnanMentettMeresId.HasValue)
                 {
                     foMeres = (await MeresService.GetByIdAsync(_ujonnanMentettMeresId.Value))!;
-                    await MeresService.MentesJegyzokonyvAdatokkalAsync(foMeres.Id, _adatok);
+                    await MeresService.MentesJegyzokonyvAdatokkalAsync(foMeres.Id, _adatok, _kivalasztottUgyfelId, _kivalasztottTelephelyId);
                 }
                 else
                 {
@@ -1077,6 +1130,7 @@
                         MeresTipusId          = _kivalasztottTipusId,
                         Datum                 = _vizsgalatDatum ?? DateTime.Today,
                         MeresStatusz          = MeresStatusz.Folyamatban,
+                        KibocsatoCegId        = KibocsatoCegIdMentesre,
                         JegyzokonyvAdatokJson = System.Text.Json.JsonSerializer.Serialize(_adatok)
                     });
                     _ujonnanMentettMeresId = foMeres.Id;
@@ -1085,7 +1139,7 @@
             else
             {
                 foMeres = (await MeresService.GetByIdAsync(MeresId.Value))!;
-                await MeresService.MentesJegyzokonyvAdatokkalAsync(foMeres.Id, _adatok);
+                await MeresService.MentesJegyzokonyvAdatokkalAsync(foMeres.Id, _adatok, _kivalasztottUgyfelId, _kivalasztottTelephelyId);
             }
 
             // AVK melléklet rekord
@@ -1099,6 +1153,62 @@
             }
 
             Navigation.NavigateTo($"/avk-szerkeszto/{melleklet.Id}");
+        }
+        catch (Exception ex)
+        {
+            Snackbar.Add($"Hiba: {ex.Message}", Severity.Error);
+        }
+        finally
+        {
+            _feldolgozas = false;
+        }
+    }
+
+        private async Task Lepes2SziTovabbAsync()
+    {
+        // Ugyanaz a validáció mint Lepes2AvkTovabbAsync
+        if (_kivalasztottFelulvizsgaloId == null)
+        {
+            Snackbar.Add("Válassz felelős felülvizsgálót!", Severity.Warning);
+            return;
+        }
+        var vanKivalasztottMuszer = _adatok.Muszerek.Any(m => !string.IsNullOrEmpty(m.Tipus));
+        if (!vanKivalasztottMuszer)
+        {
+            Snackbar.Add("Legalább 1 műszer kiválasztása kötelező!", Severity.Warning);
+            return;
+        }
+
+        if (!MeresId.HasValue || MeresId.Value <= 0)
+        {
+            Snackbar.Add("SZI mellékletet csak meglévő főjegyzőkönyvhöz lehet létrehozni.", Severity.Warning);
+            return;
+        }
+
+        _feldolgozas = true;
+        StateHasChanged();
+        try
+        {
+            var foMeres = await MeresService.GetByIdAsync(MeresId.Value);
+            if (foMeres is null)
+            {
+                Snackbar.Add("A főjegyzőkönyv nem található.", Severity.Error);
+                return;
+            }
+
+            await MeresService.MentesJegyzokonyvAdatokkalAsync(foMeres.Id, _adatok, _kivalasztottUgyfelId, _kivalasztottTelephelyId);
+
+            // SZI melléklet rekord
+            var melleklet = await MellekletService.LetrehozVagyFrissitAsync(
+                foMeres.Id, "SZI", $"{_adatok.JegyzokonyvSzam}/SZI");
+
+            if (!melleklet.MellekletMeresId.HasValue)
+            {
+                await MellekletService.MellekletMeresLetrehozAsync(
+                    melleklet.Id, _kivalasztottTipusId, _adatok);
+            }
+
+            Navigation.NavigateTo($"/szigeteles-szerkeszto/{melleklet.Id}");
         }
         catch (Exception ex)
         {
@@ -1134,7 +1244,7 @@
                 if (_ujonnanMentettMeresId.HasValue)
                 {
                     meresId = _ujonnanMentettMeresId.Value;
-                    await MeresService.MentesJegyzokonyvAdatokkalAsync(meresId, _adatok);
+                    await MeresService.MentesJegyzokonyvAdatokkalAsync(meresId, _adatok, _kivalasztottUgyfelId, _kivalasztottTelephelyId);
                 }
                 else
                 {
@@ -1145,6 +1255,7 @@
                         MeresTipusId          = _kivalasztottTipusId,
                         Datum                 = _vizsgalatDatum ?? DateTime.Today,
                         MeresStatusz          = MeresStatusz.Folyamatban,
+                        KibocsatoCegId        = KibocsatoCegIdMentesre,
                         JegyzokonyvAdatokJson = System.Text.Json.JsonSerializer.Serialize(_adatok)
                     });
                     meresId = ujMeres.Id;
@@ -1154,7 +1265,7 @@
             else
             {
                 meresId = MeresId.Value;
-                await MeresService.MentesJegyzokonyvAdatokkalAsync(meresId, _adatok);
+                await MeresService.MentesJegyzokonyvAdatokkalAsync(meresId, _adatok, _kivalasztottUgyfelId, _kivalasztottTelephelyId);
             }
 
             Navigation.NavigateTo($"/hordozhato-szerkeszto/{meresId}");
@@ -1290,81 +1401,10 @@
         return Task.FromResult<IEnumerable<string>>(nevek.Where(n => n.Contains(value, StringComparison.OrdinalIgnoreCase)));
     }
 
-    private async Task LetoltesAsync()
-    {
-        try
-        {
-            _feldolgozas = true;
-            StateHasChanged();
 
-            var tipus = _tipusok.FirstOrDefault(t => t.Id == _kivalasztottTipusId);
-            var sablonId = _kivalasztottSablonId;
-
-            int meresId;
-            if (!MeresId.HasValue || MeresId == 0)
-            {
-                if (_ujonnanMentettMeresId.HasValue)
-                {
-                    // Már el lett mentve korábban (pl. 2. letöltésnél)
-                    meresId = _ujonnanMentettMeresId.Value;
-                    await MeresService.MentesJegyzokonyvAdatokkalAsync(meresId, _adatok);
-                }
-                else
-                {
-                    // Első mentés
-                    var ujMeres = new Meres
-                    {
-                        UgyfelId = _kivalasztottUgyfelId,
-                        TelephelyId = _kivalasztottTelephelyId,
-                        MeresTipusId = _kivalasztottTipusId,
-                        Datum = _vizsgalatDatum ?? DateTime.Today,
-                        MeresStatusz = MeresStatusz.Elvegezve,
-                        JegyzokonyvAdatokJson = System.Text.Json.JsonSerializer.Serialize(_adatok)
-                    };
-                    ujMeres = await MeresService.CreateAsync(ujMeres);
-                    meresId = ujMeres.Id;
-                    _ujonnanMentettMeresId = meresId; // ← eltároljuk, nem navigálunk
-                }
-            }
-            else
-            {
-                meresId = MeresId.Value;
-                await MeresService.MentesJegyzokonyvAdatokkalAsync(meresId, _adatok);
-            }
-
-            if (IsHordozhatoTipus())
-            {
-                var pdfBytes = await HordozhatoPdfService.GeneralasAsync(meresId, _adatok);
-                var pdfFileName = $"{_adatok.JegyzokonyvSzam.Replace("/", "-")}.pdf";
-                using var pdfStreamRef = new DotNetStreamReference(new MemoryStream(pdfBytes));
-                await JS.InvokeVoidAsync("downloadFileFromStream", pdfFileName, pdfStreamRef);
-            }
-            else
-            {
-                var wordBytes = await JegyzokonyvWordService.GeneralasAsync(meresId, _adatok, sablonId);
-                var fileName = $"{_adatok.JegyzokonyvSzam.Replace("/", "-")}.docx";
-                using var streamRef = new DotNetStreamReference(new MemoryStream(wordBytes));
-                await JS.InvokeVoidAsync("downloadFileFromStream", fileName, streamRef);
-            }
-
-            Snackbar.Add("Jegyzőkönyv sikeresen legenerálva és mentve!", Severity.Success);
-
-//            await MellekletekLetrehozasa();
-            _mellekletek = await MellekletService.GetByMeresIdAsync(meresId);
-            StateHasChanged();
-        }
-        catch (Exception ex)
-        {
-            Snackbar.Add($"Hiba történt: {ex.Message}", Severity.Error);
-        }
-        finally
-        {
-            _feldolgozas = false;
-        }
-    }
 
     /// <summary>A jegyzőkönyv kitöltésének félbehagyása: elmenti az eddig kitöltött adatokat, és a mérés
-    /// státuszát "Folyamatban"-ra állítja, hogy a felhasználó később folytathassa a kitöltést Word letöltés nélkül.</summary>
+    /// státuszát "Folyamatban"-ra állítja, hogy a felhasználó később folytathassa a kitöltést.</summary>
     private async Task FelbeszakitasEsMentesAsync()
     {
         try
@@ -1377,7 +1417,7 @@
                 if (_ujonnanMentettMeresId.HasValue)
                 {
                     await MeresService.MentesJegyzokonyvAdatokkalEsStatuszAsync(
-                        _ujonnanMentettMeresId.Value, _adatok, MeresStatusz.Folyamatban, _adatok.Eredmeny);
+                        _ujonnanMentettMeresId.Value, _adatok, MeresStatusz.Folyamatban, _adatok.Eredmeny, _kivalasztottUgyfelId, _kivalasztottTelephelyId);
                 }
                 else
                 {
@@ -1388,6 +1428,7 @@
                         MeresTipusId = _kivalasztottTipusId,
                         Datum = _vizsgalatDatum ?? DateTime.Today,
                         MeresStatusz = MeresStatusz.Folyamatban,
+                        KibocsatoCegId = KibocsatoCegIdMentesre,
                         JegyzokonyvAdatokJson = System.Text.Json.JsonSerializer.Serialize(_adatok)
                     };
                     ujMeres = await MeresService.CreateAsync(ujMeres);
@@ -1397,7 +1438,7 @@
             else
             {
                 await MeresService.MentesJegyzokonyvAdatokkalEsStatuszAsync(
-                    MeresId.Value, _adatok, MeresStatusz.Folyamatban, _adatok.Eredmeny);
+                    MeresId.Value, _adatok, MeresStatusz.Folyamatban, _adatok.Eredmeny, _kivalasztottUgyfelId, _kivalasztottTelephelyId);
             }
 
             Snackbar.Add("A jegyzőkönyv adatai mentve, a mérés 'Folyamatban' státuszba került. Később folytathatod a kitöltést.", Severity.Success);
@@ -1411,6 +1452,12 @@
         {
             _feldolgozas = false;
         }
+    }
+
+    private async Task OnKibocsatoCegValtozasAsync(int cegId)
+    {
+        _kivalasztottKibocsatoCegId = cegId;
+        await BetoltCegAdatokAsync(cegId);
     }
 
     private async Task BetoltCegAdatokAsync(int? kibocsatoCegId = null)
@@ -1447,6 +1494,8 @@
             _kivalasztottUgyfelId = meres.UgyfelId;
             _kivalasztottTelephelyId = meres.TelephelyId;
             _vizsgalatDatum = meres.Datum;
+            _kivalasztottKibocsatoCegId = meres.KibocsatoCegId ?? meres.Ugyfel?.CegId ?? TenantService.GetCurrentCegId();
+            await BetoltCegAdatokAsync(meres.KibocsatoCegId);
 
             await OnTipusValtozas(_kivalasztottTipusId);
             OnUgyfelValtozas(_kivalasztottUgyfelId);
@@ -1470,7 +1519,12 @@
                     if (mentettAdatok != null)
                     {
                         _adatok = mentettAdatok;
-                        
+                        var foAdatok = await MellekletService.GetFoAdatokMellekletMereshezAsync(meresId);
+                        if (foAdatok != null)
+                            MellekletKozosAdatok.HianyzoAdatokAtvetele(_adatok, foAdatok);
+                        if (_adatok.AiMeresiAdatokEllenorzeseSzukseges && _adatok.CegId <= 0)
+                            await BetoltCegAdatokAsync(meres.KibocsatoCegId);
+
                         // Ha nincs MeresiPontok lista, inicializáljuk
                         _adatok.MeresiPontok ??= new List<MeresiPontSor>();
                         
@@ -1520,6 +1574,21 @@
                 {
                     Snackbar.Add($"Hiba a jegyzőkönyv adatok betöltése során: {ex.Message}", Severity.Warning);
                 }
+            }
+
+            // A mérés eredménye külön mezőben is tárolódik. A nem megfelelt érték élvezzen
+            // elsőbbséget, ha a jegyzőkönyv JSON-ja és a mérés mezője eltérne.
+            if (string.Equals(meres.Eredmeny, "NEM FELELT MEG", StringComparison.OrdinalIgnoreCase) ||
+                string.Equals(_adatok.Eredmeny, "NEM FELELT MEG", StringComparison.OrdinalIgnoreCase))
+            {
+                _adatok.Eredmeny = "NEM FELELT MEG";
+                _adatok.VegsoMinosites = "NEM FELELT MEG";
+            }
+            else if (string.IsNullOrWhiteSpace(_adatok.Eredmeny))
+            {
+                _adatok.Eredmeny = string.IsNullOrWhiteSpace(meres.Eredmeny) ? "MEGFELELT" : meres.Eredmeny;
+                if (string.IsNullOrWhiteSpace(_adatok.VegsoMinosites))
+                    _adatok.VegsoMinosites = _adatok.Eredmeny;
             }
         }
     }
@@ -1905,6 +1974,12 @@
             return;
         }
 
+        if (m.Tipus == "SZI")
+        {
+            Navigation.NavigateTo($"/szigeteles-szerkeszto/{m.Id}");
+            return;
+        }
+
         // Alapértelmezett: ha van melléklet-mérés, a főwizardba navigálunk
         if (m.MellekletMeresId.HasValue)
         {
@@ -1977,7 +2052,7 @@
                 if (_ujonnanMentettMeresId.HasValue)
                 {
                     meresId = _ujonnanMentettMeresId.Value;
-                    await MeresService.MentesJegyzokonyvAdatokkalAsync(meresId, _adatok);
+                    await MeresService.MentesJegyzokonyvAdatokkalAsync(meresId, _adatok, _kivalasztottUgyfelId, _kivalasztottTelephelyId);
                 }
                 else
                 {
@@ -1988,6 +2063,7 @@
                         MeresTipusId          = _kivalasztottTipusId,
                         Datum                 = _vizsgalatDatum ?? DateTime.Today,
                         MeresStatusz          = MeresStatusz.Folyamatban,
+                        KibocsatoCegId        = KibocsatoCegIdMentesre,
                         JegyzokonyvAdatokJson = System.Text.Json.JsonSerializer.Serialize(_adatok)
                     });
                     meresId = ujMeres.Id;
@@ -1997,7 +2073,7 @@
             else
             {
                 meresId = MeresId.Value;
-                await MeresService.MentesJegyzokonyvAdatokkalAsync(meresId, _adatok);
+                await MeresService.MentesJegyzokonyvAdatokkalAsync(meresId, _adatok, _kivalasztottUgyfelId, _kivalasztottTelephelyId);
             }
 
             Navigation.NavigateTo($"/idoszakos-vbf/{meresId}");
@@ -2024,7 +2100,7 @@
                 if (_ujonnanMentettMeresId.HasValue)
                 {
                     meresId = _ujonnanMentettMeresId.Value;
-                    await MeresService.MentesJegyzokonyvAdatokkalAsync(meresId, _adatok);
+                    await MeresService.MentesJegyzokonyvAdatokkalAsync(meresId, _adatok, _kivalasztottUgyfelId, _kivalasztottTelephelyId);
                 }
                 else
                 {
@@ -2035,6 +2111,7 @@
                         MeresTipusId          = _kivalasztottTipusId,
                         Datum                 = _vizsgalatDatum ?? DateTime.Today,
                         MeresStatusz          = MeresStatusz.Folyamatban,
+                        KibocsatoCegId        = KibocsatoCegIdMentesre,
                         JegyzokonyvAdatokJson = System.Text.Json.JsonSerializer.Serialize(_adatok)
                     });
                     meresId = ujMeres.Id;
@@ -2044,7 +2121,7 @@
             else
             {
                 meresId = MeresId.Value;
-                await MeresService.MentesJegyzokonyvAdatokkalAsync(meresId, _adatok);
+                await MeresService.MentesJegyzokonyvAdatokkalAsync(meresId, _adatok, _kivalasztottUgyfelId, _kivalasztottTelephelyId);
             }
 
             Navigation.NavigateTo($"/villam-nem-norma-szerkeszto/{meresId}");
@@ -2073,7 +2150,7 @@
                 if (_ujonnanMentettMeresId.HasValue)
                 {
                     meresId = _ujonnanMentettMeresId.Value;
-                    await MeresService.MentesJegyzokonyvAdatokkalAsync(meresId, _adatok);
+                    await MeresService.MentesJegyzokonyvAdatokkalAsync(meresId, _adatok, _kivalasztottUgyfelId, _kivalasztottTelephelyId);
                 }
                 else
                 {
@@ -2084,6 +2161,7 @@
                         MeresTipusId          = _kivalasztottTipusId,
                         Datum                 = _vizsgalatDatum ?? DateTime.Today,
                         MeresStatusz          = MeresStatusz.Folyamatban,
+                        KibocsatoCegId        = KibocsatoCegIdMentesre,
                         JegyzokonyvAdatokJson = System.Text.Json.JsonSerializer.Serialize(_adatok)
                     });
                     meresId = ujMeres.Id;
@@ -2093,7 +2171,7 @@
             else
             {
                 meresId = MeresId.Value;
-                await MeresService.MentesJegyzokonyvAdatokkalAsync(meresId, _adatok);
+                await MeresService.MentesJegyzokonyvAdatokkalAsync(meresId, _adatok, _kivalasztottUgyfelId, _kivalasztottTelephelyId);
             }
 
             Navigation.NavigateTo($"/rb-szerkeszto/meres/{meresId}");
@@ -2126,7 +2204,7 @@
                 if (_ujonnanMentettMeresId.HasValue)
                 {
                     meresId = _ujonnanMentettMeresId.Value;
-                    await MeresService.MentesJegyzokonyvAdatokkalAsync(meresId, _adatok);
+                    await MeresService.MentesJegyzokonyvAdatokkalAsync(meresId, _adatok, _kivalasztottUgyfelId, _kivalasztottTelephelyId);
                 }
                 else
                 {
@@ -2137,6 +2215,7 @@
                         MeresTipusId = _kivalasztottTipusId,
                         Datum = _vizsgalatDatum ?? DateTime.Today,
                         MeresStatusz = MeresStatusz.Folyamatban,
+                        KibocsatoCegId = KibocsatoCegIdMentesre,
                         JegyzokonyvAdatokJson = System.Text.Json.JsonSerializer.Serialize(_adatok)
                     });
                     meresId = ujMeres.Id;
@@ -2146,7 +2225,7 @@
             else
             {
                 meresId = MeresId.Value;
-                await MeresService.MentesJegyzokonyvAdatokkalAsync(meresId, _adatok);
+                await MeresService.MentesJegyzokonyvAdatokkalAsync(meresId, _adatok, _kivalasztottUgyfelId, _kivalasztottTelephelyId);
             }
 
             Navigation.NavigateTo($"/egy-meres-szerkeszto/{meresId}");
@@ -2247,8 +2326,6 @@
     }
 
     // Sablon változók
-    private List<JegyzokonyvSablon> _sablonok = [];
-    private string _kivalasztottSablonId = "VBF_KIF_MINTA";
     private List<VizsgalatiSablon> _vizsgalatiSablonok = [];
     private int? _kivalasztottVizsgalatiSablonId;
 

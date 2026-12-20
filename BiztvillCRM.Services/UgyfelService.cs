@@ -1,3 +1,4 @@
+using System.Data;
 using BiztvillCRM.Data;
 using BiztvillCRM.Services.Interfaces;
 using BiztvillCRM.Shared.Enums;
@@ -156,6 +157,7 @@ public class UgyfelService : IUgyfelService
     public async Task DeleteWithRelatedDataAsync(int id)
     {
         await using var context = await _contextFactory.CreateDbContextAsync();
+        await using var transaction = await context.Database.BeginTransactionAsync(IsolationLevel.Serializable);
 
         var ugyfel = await context.Ugyfelek.FindAsync(id);
         if (ugyfel is null) return;
@@ -169,6 +171,9 @@ public class UgyfelService : IUgyfelService
 
         // 1. Mérések törlése
         var meresek = await context.Meresek.Where(m => m.UgyfelId == id).ToListAsync();
+        if (meresek.Any(m => m.MeresStatusz == MeresStatusz.Elvegezve) ||
+            await context.MeresVerziok.AnyAsync(v => meresek.Select(m => m.Id).Contains(v.MeresId)))
+            throw new InvalidOperationException("Az ügyfél nem törölhető, mert lezárt vagy archivált mérési jegyzőkönyve van.");
         context.Meresek.RemoveRange(meresek);
 
         // 2. Hitelesítések törlése
@@ -212,7 +217,8 @@ public class UgyfelService : IUgyfelService
 
         // 7. Végül az ügyfél törlése
         context.Ugyfelek.Remove(ugyfel);
-        
+
         await context.SaveChangesAsync();
+        await transaction.CommitAsync();
     }
 }

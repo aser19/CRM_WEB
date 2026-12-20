@@ -8,7 +8,7 @@ namespace BiztvillCRM.Services;
 
 /// <summary>
 /// Hordozható munkaeszközök áramütés elleni vizsgálatának jegyzőkönyve - PDF generálás.
-/// A korábbi Word (MiniWord + Hordozhato.docx sablon) generálás PDF megfelelője, QuestPDF-fel.
+/// A hordozható munkaeszközök jegyzőkönyvének QuestPDF-alapú PDF generálása.
 /// </summary>
 public class HordozhatoPdfService : IHordozhatoPdfService
 {

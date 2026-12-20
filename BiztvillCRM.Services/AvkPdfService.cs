@@ -272,9 +272,9 @@ public class AvkPdfService : IAvkPdfService
                 SorCella(table, s.IDn, hatterSzin);
                 SorCella(table, s.Un, hatterSzin);
                 SorCella(table, s.Polusszam, hatterSzin);
-                SorCella(table, s.IDnMertWord, hatterSzin);
-                SorCella(table, s.T1xWord, hatterSzin);
-                SorCella(table, s.T5xWord, hatterSzin);
+                SorCella(table, s.IDnMertPdf, hatterSzin);
+                SorCella(table, s.T1xPdf, hatterSzin);
+                SorCella(table, s.T5xPdf, hatterSzin);
                 table.Cell().Background(hatterSzin).BorderBottom(1).BorderColor(Colors.Grey.Lighten1).Padding(3)
                     .Text(s.Eredmeny ?? "").FontSize(7).SemiBold()
                     .FontColor(s.Eredmeny == "NMF" ? Colors.Red.Darken2 : Colors.Green.Darken2);

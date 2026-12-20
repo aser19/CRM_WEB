@@ -9,8 +9,10 @@
 @inject ITenantService TenantService
 @inject ISnackbar Snackbar
 @inject NavigationManager Navigation
-@inject IJegyzokonyvWordService WordService
 @inject IEgyMeresPdfService PdfService
+@inject ITularamvedelemTipusService TularamvedelemService
+@inject IErintesvedelmiModOsztalyService ModOsztalyService
+@inject BiztvillCRM.Web.Services.MeresiPontMinositesService MeresiPontMinositesService
 @inject IJSRuntime JS
 
 <PageTitle>"Egy mérés" szerkesztő</PageTitle>
@@ -91,12 +93,20 @@ else
                      RendszerTipusChanged="@((string v) => _adatok.MeresiRendszerTipus = v)"
                      AvkSorok="@_adatok.AvkSorok"
                      EgyMeresMod="true"
-                     OnChange="@StateHasChanged"
+                     OnChange="@MeresiAdatokValtoztak"
+                     ZarlatiAramEllenorzesEnabled="@_adatok.ZarlatiAramEllenorzesEnabled"
+                     ZarlatiAramEllenorzesEnabledChanged="@((bool v) => _adatok.ZarlatiAramEllenorzesEnabled = v)"
                      Cim="Mérési pontok – Hurokimpedancia"
                      EgyszeruMod="false" />
 
+    @if (_adatok.AiMeresiAdatokEllenorzeseSzukseges)
+    {
+        <MudAlert Severity="Severity.Warning">AI-ból származó tervezet: az Ω-minősítés előzetes. Ellenőrizze minden pont adatait, a PE-folytonosságot, az ÁVK méréseit, működési próbáját és szemrevételezését.</MudAlert>
+        <MudCheckBox T="bool" Value="_aiAdatokEllenorizve" ValueChanged="AiEllenorzesValtozott" Label="A mérési pontokat, PE- és ÁVK-adatokat személyesen ellenőriztem, és a hiányzó adatokat kitöltöttem" Color="Color.Warning" />
+    }
+
     @* === GLOBÁLIS ÖSSZEGZÉS === *@
-    @if (_adatok.MeresiPontok.Any())
+    @if (_adatok.MeresiPontok.Any() && !_adatok.AiMeresiAdatokEllenorzeseSzukseges)
     {
         var osszes = _adatok.MeresiPontok.Count;
         var uzemenKivul = _adatok.MeresiPontok.Count(s => s.UzemenKivul);
@@ -148,13 +158,6 @@ else
                    StartIcon="@Icons.Material.Filled.ArrowBack"
                    OnClick="Vissza">Vissza</MudButton>
         <MudButton Variant="Variant.Outlined"
-                   Color="Color.Secondary"
-                   StartIcon="@Icons.Material.Filled.Download"
-                   OnClick="MentesEsLetoltesAsync"
-                   Disabled="_feldolgozas">
-            @(_feldolgozas ? "..." : "Mentés + Word")
-        </MudButton>
-        <MudButton Variant="Variant.Outlined"
                    Color="Color.Info"
                    StartIcon="@Icons.Material.Filled.PictureAsPdf"
                    OnClick="MentesEsLetoltesPdfAsync"
@@ -178,6 +181,8 @@ else
     private JegyzokonyvAdatok _adatok = new();
     private bool _betoltes = true;
     private bool _feldolgozas;
+    private bool _aiAdatokEllenorizve;
+    private string? _aiEllenorzottAdatok;
 
     protected override async Task OnInitializedAsync()
     {
@@ -219,28 +224,80 @@ else
         _adatok.Munkaszam = ujErtek;
     }
 
+    private void AiEllenorzesValtozott(bool ellenorizve)
+    {
+        _aiAdatokEllenorizve = ellenorizve;
+        _aiEllenorzottAdatok = ellenorizve ? System.Text.Json.JsonSerializer.Serialize(_adatok) : null;
+    }
+
+    private void MeresiAdatokValtoztak()
+    {
+        if (_adatok.AiMeresiAdatokEllenorzeseSzukseges) AiEllenorzesValtozott(false);
+        StateHasChanged();
+    }
+
     private async Task StatuszFrissitesAMeresAdatokAlapjanAsync()
     {
+        var aiEllenorzesAlatt = _adatok.AiMeresiAdatokEllenorzeseSzukseges;
+        var aiNemMegfeleltPe = false;
+        if (aiEllenorzesAlatt)
+        {
+            var tipusok = await TularamvedelemService.GetAllActiveAsync();
+            var modok = await ModOsztalyService.GetAllActiveAsync();
+            foreach (var pont in _adatok.MeresiPontok.Where(p => !p.UzemenKivul))
+            {
+                var mod = modok.FirstOrDefault(x => x.Nev == pont.Modszer) ?? throw new InvalidOperationException($"Ismeretlen vagy inaktív mód a(z) {pont.Sorszam}. pontnál.");
+                if (!mod.VanPeFolyt && pont.PEFolytMegfelelt) throw new InvalidOperationException($"A(z) {pont.Sorszam}. pontnál a PE nem alkalmazható.");
+                if (!mod.VanAvk && pont.AVKCsatolva) throw new InvalidOperationException($"A(z) {pont.Sorszam}. pontnál az ÁVK nem alkalmazható.");
+                if (pont.Modszer != "EPH")
+                {
+                    var tipus = tipusok.FirstOrDefault(x => string.Equals(x.Nev, pont.TularamvedelemTipusa, StringComparison.OrdinalIgnoreCase));
+                    if (tipus is null || tipus.FelulvizsgalasraVar || (!tipus.EgyediSzorzo && tipus.KikapcsolasiSzorzo is null) || (tipus.EgyediSzorzo && pont.AramkorTipus is not ("Eloszto" or "Vegaramkor")) || tipus.GetMaxHurokimpedancia(pont.AramkorTipus) <= 0)
+                        throw new InvalidOperationException($"A(z) {pont.Sorszam}. pont védelmének adatai nem elegendők a minősítéshez.");
+                    pont.TularamvedelemTipusa = tipus.Nev;
+                    await MeresiPontMinositesService.SzamolAsync(pont, _adatok.MeresiRendszerTipus, mod);
+                }
+                if (mod.VanPeFolyt && !pont.PEFolytMegfelelt)
+                {
+                    aiNemMegfeleltPe = true;
+                    pont.Minosites = "NEM FELELT MEG";
+                }
+            }
+        }
         var vanPont = _adatok.MeresiPontok.Any();
-        var statusz = vanPont ? MeresStatusz.Elvegezve : MeresStatusz.Folyamatban;
+        var vanEredmenyesAvk = _adatok.AvkSorok?.Any(s => s.Eredmeny is "MF" or "NMF") == true;
+        var vanMeresiAdat = vanPont || vanEredmenyesAvk;
+        var statusz = vanMeresiAdat ? MeresStatusz.Elvegezve : MeresStatusz.Folyamatban;
 
         // Mérési pontok között van-e nem megfelelt? (üzemen kívüli pontok nem számítanak bele)
         var vanNemMegfeleltPont = _adatok.MeresiPontok.Any(p => !p.UzemenKivul && p.Minosites == "NEM FELELT MEG");
 
         // ÁVK sorok között van-e NMF?
-        var vanNemMegfeleltAvk = _adatok.AvkSorok?.Any(s => s.Eredmeny == "NMF") == true;
+        var vanNemMegfeleltAvk = _adatok.AvkSorok?.Any(s => s.Eredmeny == "NMF" || (aiEllenorzesAlatt && (!s.MukodesProba || !s.Szemrevetelez))) == true;
 
         // PE folytonosság: tiltott módnál be van-e pipálva (hibás állapot)?
         // → ezt a ValidacioOk() már blokkolta, de ha mégis átjut, számoljon NMF-nek
 
-        var vanNemMegfelelt = vanNemMegfeleltPont || vanNemMegfeleltAvk;
+        var vanNemMegfelelt = vanNemMegfeleltPont || vanNemMegfeleltAvk || aiNemMegfeleltPe;
 
-        var eredmeny = vanPont
+        var eredmeny = vanMeresiAdat
             ? (vanNemMegfelelt ? "NEM FELELT MEG" : "MEGFELELT")
             : null;
 
-        await MeresService.MentesJegyzokonyvAdatokkalEsStatuszAsync(
-            MeresId, _adatok, statusz, eredmeny);
+        var aiEllenorzesSzukseges = _adatok.AiMeresiAdatokEllenorzeseSzukseges;
+        if (aiEllenorzesSzukseges && _aiAdatokEllenorizve) _adatok.AiMeresiAdatokEllenorzeseSzukseges = false;
+        try
+        {
+            if (aiEllenorzesSzukseges)
+                await MeresService.EllenorzottAiMeresMenteseAsync(MeresId, _adatok, statusz, eredmeny);
+            else
+                await MeresService.MentesJegyzokonyvAdatokkalEsStatuszAsync(MeresId, _adatok, statusz, eredmeny);
+        }
+        catch
+        {
+            _adatok.AiMeresiAdatokEllenorzeseSzukseges = aiEllenorzesSzukseges;
+            throw;
+        }
 
         if (_meres != null)
         {
@@ -248,7 +305,7 @@ else
             _meres.Eredmeny = eredmeny;
         }
 
-        if (vanPont)
+        if (vanMeresiAdat)
         {
             Snackbar.Add(
                 $"Státusz: Elvégezve | Eredmény: {eredmeny}",
@@ -272,50 +329,6 @@ else
         catch (Exception ex)
         {
             Snackbar.Add($"Hiba a mentés során: {ex.Message}", Severity.Error);
-        }
-        finally
-        {
-            _feldolgozas = false;
-            StateHasChanged(); // ← UI mindig felébred
-        }
-    }
-
-    private async Task MentesEsLetoltesAsync()
-    {
-        try
-        {
-            if (!ValidacioOk())
-                return;
-
-            _feldolgozas = true;
-            StateHasChanged();
-
-            await StatuszFrissitesAMeresAdatokAlapjanAsync();
-            Snackbar.Add("Mentve!", Severity.Success);
-
-            var sablonId = _meres?.MeresTipus?.SablonId;
-            if (string.IsNullOrWhiteSpace(sablonId))
-            {
-                Snackbar.Add("Nincs Word sablon azonosító megadva.", Severity.Warning);
-                return;
-            }
-
-            byte[] wordBytes;
-            try { wordBytes = await WordService.GeneralasAsync(MeresId, _adatok, sablonId); }
-            catch (ArgumentException ex)
-            {
-                Snackbar.Add($"A '{sablonId}.docx' sablon nem található: {ex.Message}", Severity.Error);
-                return;
-            }
-
-            var fajlNev = $"{sablonId}_{_adatok.JegyzokonyvSzam?.Replace("/", "-") ?? MeresId.ToString()}.docx";
-            await JS.InvokeVoidAsync("downloadFileFromBytes", fajlNev,
-                "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
-                wordBytes);
-        }
-        catch (Exception ex)
-        {
-            Snackbar.Add($"Hiba: {ex.Message}", Severity.Error);
         }
         finally
         {
@@ -398,6 +411,16 @@ else
     private bool ValidacioOk()
     {
         var hibak = new List<string>();
+        if (_adatok.AiMeresiAdatokEllenorzeseSzukseges)
+        {
+            if (!_aiAdatokEllenorizve || _aiEllenorzottAdatok != System.Text.Json.JsonSerializer.Serialize(_adatok))
+            {
+                AiEllenorzesValtozott(false);
+                hibak.Add("Az aktuális AI-adatok személyes ellenőrzését igazolni kell.");
+            }
+            if (_adatok.MeresiPontok.Any(p => !p.UzemenKivul && p.Minosites == "NEM SZÁMÍTHATÓ")) hibak.Add("A nem számítható mérési pontokat rendezni kell.");
+            if (_adatok.AvkSorok.Any(a => a.Eredmeny is not ("MF" or "NMF") || !a.TeljeskitoltottE)) hibak.Add("Az összes ÁVK-sor mért adatait és eredményét ellenőrizni kell.");
+        }
 
         // 1. Kitöltetlen mérési pontok
         foreach (var p in _adatok.MeresiPontok.Where(p => !p.TeljeskituoltE))
