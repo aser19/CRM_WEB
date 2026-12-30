@@ -48,8 +48,24 @@ public sealed class AiJavaslatService(CrmDbContext db, UserManager<Felhasznalo> 
         [StringLength(2)] public string? RendszerTipus { get; set; }
         [MaxLength(300)] public List<MeresiPontAdat>? MeresiPontok { get; set; }
         [MaxLength(50)] public List<AvkAdat>? AvkSorok { get; set; }
+        [MaxLength(300)] public List<HordozhatoEszkozAdat>? HordozhatoEszkozok { get; set; }
         [StringLength(2000)] public string? Hibak { get; set; }
         public VbfJavaslatAdatok? VbfAdatok { get; set; }
+    }
+
+    public sealed class HordozhatoEszkozAdat
+    {
+        [Required, StringLength(300)] public string Megnevezes { get; set; } = "";
+        [StringLength(200)] public string? Helyiseg { get; set; }
+        [StringLength(200)] public string? Tipus { get; set; }
+        [StringLength(200)] public string? Azonosito { get; set; }
+        [StringLength(3)] public string? VedelmiOsztaly { get; set; }
+        [StringLength(50)] public string? Telj { get; set; }
+        [StringLength(3)] public string? Megtekint { get; set; }
+        [StringLength(100)] public string? Folyt { get; set; }
+        [StringLength(100)] public string? Szigell { get; set; }
+        [StringLength(100)] public string? Szivargo { get; set; }
+        [StringLength(500)] public string? Megjegyzes { get; set; }
     }
 
     public sealed class VbfJavaslatAdatok
@@ -166,6 +182,15 @@ public sealed class AiJavaslatService(CrmDbContext db, UserManager<Felhasznalo> 
                 if (m.Datum!.Value.Year < 1900 || m.Datum.Value.Year > 9998) throw new ValidationException("Érvénytelen mérési dátum.");
                 if (m.KovetkezoDatum is { } kovetkezo && (kovetkezo.Year < 1900 || kovetkezo.Year > 9998)) throw new ValidationException("Érvénytelen következő mérési határidő.");
                 if (m.RendszerTipus is not (null or "TN" or "TT" or "IT")) throw new ValidationException("A rendszer típusa TN, TT vagy IT lehet.");
+                if (m.HordozhatoEszkozok is { Count: > 0 } && !string.IsNullOrWhiteSpace(m.Eredmeny))
+                    throw new ValidationException("A hordozható eszközök összesített eredményét a webes felületen kell meghatározni.");
+                foreach (var eszkoz in m.HordozhatoEszkozok ?? [])
+                {
+                    if (eszkoz is null) throw new ValidationException("Üres eszközsor nem adható meg.");
+                    Validator.ValidateObject(eszkoz, new ValidationContext(eszkoz), true);
+                    if (eszkoz.VedelmiOsztaly is not (null or "" or "I" or "II" or "III")) throw new ValidationException("A védelmi osztály I, II vagy III lehet.");
+                    if (eszkoz.Megtekint is not (null or "" or "MF" or "NMF")) throw new ValidationException("A szemrevételezés MF vagy NMF lehet.");
+                }
                 foreach (var pont in m.MeresiPontok ?? [])
                 {
                     if (pont is null) throw new ValidationException("Üres mérési pont nem adható meg.");
@@ -222,6 +247,12 @@ public sealed class AiJavaslatService(CrmDbContext db, UserManager<Felhasznalo> 
                 throw new ValidationException("Mérési pontok és ÁVK-adatok AI-importja jelenleg csak az Egy mérés szerkesztőhöz támogatott.");
             if (m2.VbfAdatok is not null && !vbfTipus)
                 throw new ValidationException("A vbfAdatok csak időszakos vagy használatba vételt megelőző VBF méréshez használható.");
+            if (m2.HordozhatoEszkozok is { Count: > 0 } &&
+                !meresTipus.Nev.Contains("Hordozható", StringComparison.OrdinalIgnoreCase) &&
+                !meresTipus.Nev.Contains("E+G", StringComparison.OrdinalIgnoreCase))
+                throw new ValidationException("Hordozható eszközök csak hordozható munkaeszköz méréshez adhatók meg.");
+            if (m2.HordozhatoEszkozok is { Count: > 0 } && (m2.VbfAdatok is not null || m2.MeresiPontok is { Count: > 0 } || m2.AvkSorok is { Count: > 0 } || m2.RendszerTipus is not null || !string.IsNullOrWhiteSpace(m2.Hibak)))
+                throw new ValidationException("A hordozható eszközök más jegyzőkönyvtípus adataival nem kombinálhatók.");
             if (m2.MeresiPontok is { Count: > 0 })
             {
                 var modok = await db.ErintesvedelmiModOsztalyok.AsNoTracking().Where(x => x.Aktiv).ToListAsync();
@@ -283,6 +314,17 @@ public sealed class AiJavaslatService(CrmDbContext db, UserManager<Felhasznalo> 
         }
         return jk;
     }
+
+    public static JegyzokonyvAdatok HordozhatoAdatokOsszeallitasa(MeresAdatok m) => new()
+    {
+        Eszkozok = (m.HordozhatoEszkozok ?? []).Select((e, index) => new HordozhatoEszkozSor
+        {
+            Sorsz = index + 1, Megnevezes = e.Megnevezes.Trim(), HelyisegNev = e.Helyiseg ?? "",
+            Tipus = e.Tipus ?? "", Azonosito = e.Azonosito ?? "", VedelmiOsztaly = e.VedelmiOsztaly ?? "",
+            Telj = e.Telj ?? "", Megtekint = e.Megtekint ?? "", Folyt = e.Folyt ?? "",
+            Szigell = e.Szigell ?? "", Szivargo = e.Szivargo ?? "", Megjegyzes = e.Megjegyzes ?? ""
+        }).ToList()
+    };
 
     public async Task<int> JovahagyAsync(long id, string ownerId, HitelesitesStatusz? hitelesitesStatusz)
     {
@@ -347,6 +389,17 @@ public sealed class AiJavaslatService(CrmDbContext db, UserManager<Felhasznalo> 
                 }
                 else if (m.MeresiPontok is { Count: > 0 } || m.AvkSorok is { Count: > 0 } || m.RendszerTipus is not null || !string.IsNullOrWhiteSpace(m.Hibak))
                     meres.JegyzokonyvAdatokJson = JsonSerializer.Serialize(await MeresiAdatokOsszeallitasaAsync(m));
+                else if (m.HordozhatoEszkozok is { Count: > 0 })
+                {
+                    var jk = HordozhatoAdatokOsszeallitasa(m);
+                    jk.CegId = kibocsato.Id;
+                    jk.CegNev = kibocsato.Nev;
+                    jk.CegCim = kibocsato.Cim ?? "";
+                    jk.CegWeb = kibocsato.Weboldal ?? "";
+                    jk.CegTelefon = kibocsato.Telefon ?? "";
+                    jk.VizsgalatHelye = telephely.Cim ?? telephely.Nev;
+                    meres.JegyzokonyvAdatokJson = JsonSerializer.Serialize(jk);
+                }
                 db.Meresek.Add(meres); entity = meres; break;
             case HitelesitesAdatok h:
                 if (hitelesitesStatusz is not (HitelesitesStatusz.Sikeres or HitelesitesStatusz.Sikertelen)) throw new ValidationException("Válassza ki a hitelesítés tényleges eredményét.");

@@ -4,6 +4,7 @@
 @implements IAsyncDisposable
 @using BiztvillCRM.Shared.Models
 @using BiztvillCRM.Shared.Enums
+@using BiztvillCRM.Services
 @using BiztvillCRM.Services.Interfaces
 @inject IMeresService MeresService
 @inject IUgyfelService UgyfelService
@@ -20,11 +21,13 @@
 @inject IEgyMeresPdfService EgyMeresPdfService
 @inject IVbfPdfService VbfPdfService
 @inject IVillamNemNormaPdfService VillamNemNormaPdfService
+@inject IVillamNormaPdfService VillamNormaPdfService
 @inject IJSRuntime JS
 @inject IEmailKuldoService EmailKuldoService
 @inject ITenantService TenantService
 @inject NavigationManager Navigation
 @inject IMellekletJegyzokonyvService MellekletService
+@inject BiztvillCRM.Web.Services.MeresMasolatTorlesWebService MasolatTorlesService
 @inject ICegService CegService
 @inject IFileStorageService FileStorageService
 @inject IFelulvizsgaloService FelulvizsgaloService
@@ -103,6 +106,15 @@
 
         <MudButton Variant="Variant.Filled" Color="Color.Primary" StartIcon="@Icons.Material.Filled.Add" OnClick="UjMegnyitasa">Új mérés</MudButton>
     </MudStack>
+
+    @if (_masolatTorlesAdmin)
+    {
+        <MudAlert Severity="Severity.Info" Dense="true" Class="mb-3">
+            Másolat végleges törléséhez a mérés megjegyzésének végén a <strong>- copy</strong> jelölésnek kell szerepelnie.
+            A jelölés önmagában nem igazolja, hogy a mérés másolat; törlés előtt ellenőrizd a kiválasztott mérést.
+            A végleges törlés a mellékleteket és az archivált verziókat is törli.
+        </MudAlert>
+    }
 
     @if (!_csoportositott)
     {
@@ -184,7 +196,17 @@
                             var muvVanJkv = !string.IsNullOrWhiteSpace(context.Item.JegyzokonyvAdatokJson);
                         }
                         <MudStack Row="true" Spacing="1">
-                            @if (muvTipusKod == "RB" && muvVanJkv)
+                            @if (muvTipusKod == "VVN")
+                            {
+                                @if (!string.IsNullOrWhiteSpace(context.Item.VillamNormaAdatokJson))
+                                {
+                                    <MudTooltip Text="Norma szerinti villámvédelmi PDF letöltése">
+                                        <MudIconButton Icon="@Icons.Material.Filled.PictureAsPdf" Color="Color.Info" Size="Size.Small"
+                                                       OnClick="() => VvnPdfLetoltesAsync(context.Item)" />
+                                    </MudTooltip>
+                                }
+                            }
+                            else if (muvTipusKod == "RB" && muvVanJkv)
                             {
                                 <MudTooltip Text="@(muvKeszE ? "Rb felülvizsgálati lap PDF letöltése" : "PDF csak 'Elvégezve' státuszú mérésnél tölthető le")">
                                     <MudIconButton Icon="@Icons.Material.Filled.PictureAsPdf"
@@ -270,11 +292,25 @@
                                                Size="Size.Small"
                                                OnClick="() => DuplikalasAsync(context.Item)" />
                             </MudTooltip>
+                            @if (_meresIdsWithMelleklet.Contains(context.Item.Id))
+                            {
+                                <MudTooltip Text="Mellékletek helyszínének javítása">
+                                    <MudIconButton Icon="@Icons.Material.Filled.LocationOn" Color="Color.Warning" Size="Size.Small"
+                                                   OnClick="() => MellekletekHelyszinenekJavitasa(context.Item)" />
+                                </MudTooltip>
+                            }
                             <MudIconButton Icon="@Icons.Material.Filled.Delete"
-                                           Color="Color.Error"
-                                           Size="Size.Small"
-                                           OnClick="() => TorlesMegerosites(context.Item)" />
-                        </MudStack>
+                                               Color="Color.Error"
+                                               Size="Size.Small"
+                                               OnClick="() => TorlesMegerosites(context.Item)" />
+                                @if (MasolatVeglegesenTorolheto(context.Item))
+                                {
+                                    <MudTooltip Text="Másolat végleges törlése a verziókkal együtt">
+                                        <MudIconButton Icon="@Icons.Material.Filled.DeleteForever" Color="Color.Error" Size="Size.Small"
+                                                       Disabled="_masolatTorlesFolyamatban" OnClick="() => MasolatTorlesMegerosites(context.Item)" />
+                                    </MudTooltip>
+                                }
+                            </MudStack>
                     </CellTemplate>
                 </TemplateColumn>
             </Columns>
@@ -382,7 +418,17 @@
                                             var sorEgyMeres = IsEgyMeresTipusId(context.MeresTipusId);
                                         }
                                         <MudStack Row="true" Spacing="1">
-                                            @if (tk == "RB" && !string.IsNullOrWhiteSpace(context.JegyzokonyvAdatokJson))
+                                            @if (tk == "VVN")
+                                            {
+                                                @if (!string.IsNullOrWhiteSpace(context.VillamNormaAdatokJson))
+                                                {
+                                                    <MudTooltip Text="Norma szerinti villámvédelmi PDF letöltése">
+                                                        <MudIconButton Icon="@Icons.Material.Filled.PictureAsPdf" Color="Color.Info" Size="Size.Small"
+                                                                       OnClick="() => VvnPdfLetoltesAsync(context)" />
+                                                    </MudTooltip>
+                                                }
+                                            }
+                                            else if (tk == "RB" && !string.IsNullOrWhiteSpace(context.JegyzokonyvAdatokJson))
                                             {
                                                 <MudTooltip Text="@(context.MeresStatusz == MeresStatusz.Elvegezve ? "Rb felülvizsgálati lap PDF letöltése" : "PDF csak 'Elvégezve' státuszú mérésnél tölthető le")">
                                                     <MudIconButton Icon="@Icons.Material.Filled.PictureAsPdf"
@@ -459,10 +505,24 @@
                                                                Color="Color.Tertiary" Size="Size.Small"
                                                                OnClick="() => DuplikalasAsync(context)" />
                                             </MudTooltip>
+                                            @if (_meresIdsWithMelleklet.Contains(context.Id))
+                                            {
+                                                <MudTooltip Text="Mellékletek helyszínének javítása">
+                                                    <MudIconButton Icon="@Icons.Material.Filled.LocationOn" Color="Color.Warning" Size="Size.Small"
+                                                                   OnClick="() => MellekletekHelyszinenekJavitasa(context)" />
+                                                </MudTooltip>
+                                            }
                                             <MudIconButton Icon="@Icons.Material.Filled.Delete"
-                                                           Color="Color.Error" Size="Size.Small"
-                                                           OnClick="() => TorlesMegerosites(context)" />
-                                        </MudStack>
+                                                               Color="Color.Error" Size="Size.Small"
+                                                               OnClick="() => TorlesMegerosites(context)" />
+                                                @if (MasolatVeglegesenTorolheto(context))
+                                                {
+                                                    <MudTooltip Text="Másolat végleges törlése a verziókkal együtt">
+                                                        <MudIconButton Icon="@Icons.Material.Filled.DeleteForever" Color="Color.Error" Size="Size.Small"
+                                                                       Disabled="_masolatTorlesFolyamatban" OnClick="() => MasolatTorlesMegerosites(context)" />
+                                                    </MudTooltip>
+                                                }
+                                            </MudStack>
                                     </MudTd>
                                 </RowTemplate>
                             </MudTable>
@@ -714,7 +774,7 @@
                     <MudStack Row="true" Spacing="1" AlignItems="AlignItems.End">
                         <MudSelect T="int" @bind-Value="_szerkesztesAlatt.TelephelyId" Label="Telephely *"
                                    Disabled="@(_szurtTelephelyek.Count == 0)"
-                                   HelperText="A kapcsolt mellékletek telephelye is változik; szöveges helyszín- és mérési adataikat ellenőrizni kell."
+                                   HelperText="Telephelyváltáskor a jegyzőkönyv és a HVM, AVK, SZI mellékletek helyszíne felülíródik, a kézzel megadott is. A mérési adatokat ellenőrizni kell."
                                    ToStringFunc="@(id => _szurtTelephelyek.FirstOrDefault(t => t.Id == id)?.Nev ?? "")">
                             @foreach (var t in _szurtTelephelyek)
                             {
@@ -758,7 +818,10 @@
                         </MudText>
                     }
                 </MudItem>
-                <MudItem xs="12"><MudTextField @bind-Value="_szerkesztesAlatt.Megjegyzes" Label="Megjegyzés" Lines="2" /></MudItem>
+                <MudItem xs="12">
+                    <MudTextField @bind-Value="_szerkesztesAlatt.Megjegyzes" Label="Megjegyzés" Lines="2"
+                                  HelperText="@(_masolatTorlesAdmin ? "Végleges törléshez a megjegyzés végén a - copy jelölés szükséges. Csak ellenőrzött másolatnál használd." : null)" />
+                </MudItem>
 
                 @* === FŐJEGYZŐKÖNYV / SZERKESZTÉS GOMB === *@
                 <MudItem xs="12">
@@ -847,7 +910,8 @@
                                                  Icon="@(m.KeszeE ? Icons.Material.Filled.CheckCircle : Icons.Material.Filled.RadioButtonUnchecked)">
                                             @(m.KeszeE ? "Kész" : "Folyamatban")
                                         </MudChip>
-                                        @if (m.KeszeE && m.MellekletMeresId.HasValue && m.Tipus is "HVM" or "AVK" or "SZI")
+                                        @if (m.KeszeE && ((m.Tipus == "VVN" && !string.IsNullOrWhiteSpace(m.AdatokJson)) ||
+                                            (m.MellekletMeresId.HasValue && m.Tipus is "HVM" or "AVK" or "SZI")))
                                         {
                                             <MudIconButton Icon="@Icons.Material.Filled.Download"
                                                            Color="Color.Success"
@@ -1100,6 +1164,8 @@
     // OnInitializedAsync-ban, BetoltesAsync után:
     protected override async Task OnInitializedAsync()
     {
+        try { _masolatTorlesAdmin = await MasolatTorlesService.IsAdminAsync(); }
+        catch (Exception ex) { Snackbar.Add($"Az adminisztrátori törlés jogosultsága nem ellenőrizhető: {ex.Message}", Severity.Error); }
         _cegId = TenantService.GetCurrentCegId();
         _ugyfelek = await UgyfelService.GetAllAsync();
         _telephelyek = await TelephelyService.GetAllAsync();
@@ -1211,6 +1277,13 @@
 
     private async Task SzerkesztesMegnyitasa(Meres item)
     {
+        var tipusKod = _tipusok.FirstOrDefault(t => t.Id == item.MeresTipusId)?.MellekletTipusKod;
+        if (tipusKod == "VVN")
+        {
+            Navigation.NavigateTo($"/villam-norma-szerkeszto/meres/{item.Id}");
+            return;
+        }
+
         _szerkesztesAlatt = new Meres
         {
             Id = item.Id,
@@ -1258,14 +1331,27 @@
     {
         var cegId = _kivalasztottKibocsatoCegId > 0 ? _kivalasztottKibocsatoCegId : _cegId;
         _ujUgyfel = new Ugyfel { Aktiv = true, CegId = cegId };
+        _navTelephelyCim = null;
         _ujUgyfelDialogNyitva = true;
     }
 
     private void UjUgyfelNavAdatokBetoltese(NavAdoszamEredmeny adat)
     {
         if (_ujUgyfel is null) return;
-        _ujUgyfel.Nev = adat.CegNev ?? _ujUgyfel.Nev;
-        _ujUgyfel.Cim = adat.FormattaltCim ?? _ujUgyfel.Cim;
+
+        if (!string.IsNullOrWhiteSpace(adat.CegNev))
+            _ujUgyfel.Nev = adat.CegNev;
+
+        if (!string.IsNullOrWhiteSpace(adat.FormattaltCim))
+        {
+            _ujUgyfel.Cim = adat.FormattaltCim;
+            _navTelephelyCim = adat.FormattaltCim;
+        }
+
+        if (!string.IsNullOrWhiteSpace(adat.Adoszam))
+            _ujUgyfel.Adoszam = adat.Adoszam;
+
+        StateHasChanged();
     }
 
     private async Task UjUgyfelMentesAsync()
@@ -1281,7 +1367,48 @@
         try
         {
             var mentett = await UgyfelService.CreateAsync(_ujUgyfel);
-            Snackbar.Add("Ügyfél létrehozva!", Severity.Success);
+
+            if (!string.IsNullOrWhiteSpace(_navTelephelyCim))
+            {
+                var letrehozzon = await DialogService.ShowMessageBox(
+                    "Telephely rögzítése",
+                    "Hozzon létre telephelyet a NAV lekérdezés címeivel?",
+                    yesText: "Igen",
+                    cancelText: "Nem");
+
+                if (letrehozzon == true)
+                {
+                    var meglevoTelephelyek = await TelephelyService.GetAllAsync();
+                    var megegyezik = meglevoTelephelyek.Any(t => t.UgyfelId == mentett.Id &&
+                        string.Equals(t.Cim?.Trim(), _navTelephelyCim.Trim(), StringComparison.OrdinalIgnoreCase));
+
+                    if (!megegyezik)
+                    {
+                        await TelephelyService.CreateAsync(new Telephely
+                        {
+                            Nev = "Székhely - " + mentett.Nev,
+                            Cim = _navTelephelyCim,
+                            Telefon = mentett.Telefon,
+                            Email = mentett.Email,
+                            UgyfelId = mentett.Id,
+                            Aktiv = true
+                        });
+                        Snackbar.Add("Ügyfél és a NAV cím szerinti telephely létrehozva!", Severity.Success);
+                    }
+                    else
+                    {
+                        Snackbar.Add("Ügyfél létrehozva! A telephely már létezik.", Severity.Info);
+                    }
+                }
+                else
+                {
+                    Snackbar.Add("Ügyfél létrehozva!", Severity.Success);
+                }
+            }
+            else
+            {
+                Snackbar.Add("Ügyfél létrehozva!", Severity.Success);
+            }
 
             _ugyfelek = await UgyfelService.GetAllAsync();
             _telephelyek = await TelephelyService.GetAllAsync();
@@ -1467,6 +1594,54 @@
         }
     }
 
+    private async Task MellekletekHelyszinenekJavitasa(Meres item)
+    {
+        try
+        {
+            var friss = await MeresService.GetByIdAsync(item.Id)
+                ?? throw new InvalidOperationException("A főmérés nem található.");
+            var helyszin = MeresDokumentumAdatok.VizsgalatHelye(friss.JegyzokonyvAdatokJson);
+            if (string.IsNullOrWhiteSpace(helyszin))
+                throw new InvalidOperationException("A főjegyzőkönyvben nincs megadva a vizsgálat helye.");
+            if (await DialogService.ShowMessageBox("Mellékletek helyszínének javítása",
+                $"A(z) #{item.Id} mérés HVM-, AVK- és SZI-mellékleteinek helyszíne erre változik: {helyszin}. " +
+                "A kézzel megadott helyszínek is felülíródnak, a mérési adatok nem. Előbb zárd be a nyitott mellékletszerkesztőket. Folytatod?",
+                yesText: "Helyszínek javítása", cancelText: "Mégse") != true) return;
+            await MeresService.MellekletekHelyszinenekJavitasaAsync(item.Id, helyszin);
+            Snackbar.Add("A mellékletek helyszíne frissült. Töltsd le újra a PDF-eket.", Severity.Success);
+            await BetoltesAsync();
+        }
+        catch (Exception ex) { Snackbar.Add($"A helyszín javítása sikertelen: {ex.Message}", Severity.Error); }
+    }
+
+    private bool _masolatTorlesFolyamatban;
+    private bool _masolatTorlesAdmin;
+
+    private bool MasolatVeglegesenTorolheto(Meres meres) =>
+        _masolatTorlesAdmin &&
+        (meres.Megjegyzes?.TrimEnd(' ').EndsWith("- copy", StringComparison.OrdinalIgnoreCase) ?? false);
+
+    private async Task MasolatTorlesMegerosites(Meres item)
+    {
+        if (_masolatTorlesFolyamatban) return;
+        var megerositve = await DialogService.ShowMessageBox(
+            "Másolat végleges törlése",
+            $"Véglegesen törlöd a(z) #{item.Id} azonosítójú mérést ({item.Ugyfel?.Nev}, {item.Telephely?.Nev})? " +
+            "A mellékletek, kapcsolt mérések és minden archivált verziójuk is törlődik. A művelet nem vonható vissza. " +
+            "A fájltárban tárolt fájlok nem törlődnek.",
+            yesText: "Végleges törlés", cancelText: "Mégse");
+        if (megerositve != true) return;
+        _masolatTorlesFolyamatban = true;
+        try
+        {
+            await MasolatTorlesService.TorlesAsync(item.Id);
+            Snackbar.Add("A másolat és verziói véglegesen törölve.", Severity.Success);
+            await BetoltesAsync();
+        }
+        catch (Exception ex) { Snackbar.Add($"A másolat törlése sikertelen: {ex.Message}", Severity.Error); }
+        finally { _masolatTorlesFolyamatban = false; }
+    }
+
     private async Task DuplikalasAsync(Meres item)
     {
         if (await DialogService.ShowMessageBox("Duplikálás megerősítése", "Biztosan duplikálja ezt a mérést?", yesText: "Duplikálás", cancelText: "Mégse") != true)
@@ -1584,6 +1759,13 @@
             return;
         }
 
+        if (tipusKod == "VVN")
+        {
+            if (!string.IsNullOrWhiteSpace(meres.VillamNormaAdatokJson))
+                await VvnPdfLetoltesAsync(meres);
+            return;
+        }
+
         if (tipusKod == "VVN-NEM")
         {
             if (!string.IsNullOrWhiteSpace(meres.VillamNemNormaAdatokJson))
@@ -1623,7 +1805,9 @@
         var frissFoMeres = await MeresService.GetByIdAsync(_szerkesztesAlatt.Id) ?? _szerkesztesAlatt;
         await FoDokumentumLetoltesAsync(frissFoMeres);
 
-        foreach (var m in _szerkesztettMellekletek.Where(m => m.KeszeE && m.MellekletMeresId.HasValue && m.Tipus is "HVM" or "AVK" or "SZI"))
+        foreach (var m in _szerkesztettMellekletek.Where(m => m.KeszeE &&
+            ((m.Tipus == "VVN" && !string.IsNullOrWhiteSpace(m.AdatokJson)) ||
+             (m.MellekletMeresId.HasValue && m.Tipus is "HVM" or "AVK" or "SZI"))))
         {
             await MellekletPdfLetoltes(m);
         }
@@ -1712,6 +1896,68 @@
             .OrderByDescending(k => k.BizonyitvanyKelte)
             .Select(k => k.BizonyitvanyPath)
             .FirstOrDefault();
+    }
+
+    private async Task<List<VillamNormaPdfMelleklet>> VillamNormaPdfMellekletekBetolteseAsync(VillamNormaAdatok adatok)
+    {
+        var result = new List<VillamNormaPdfMelleklet>();
+        await NormaFajlokHozzaadasaAsync(adatok.TervMellekletPdfPaths ?? [], false, adatok.TervMellekletMegnevezes, result);
+        await NormaFajlokHozzaadasaAsync(adatok.TervMellekletKepPaths ?? [], true, adatok.TervMellekletMegnevezes, result);
+
+        if (!string.IsNullOrWhiteSpace(adatok.FelelosBizonyitvanyPath))
+            await NormaFajlokHozzaadasaAsync(new[] { adatok.FelelosBizonyitvanyPath },
+                !System.IO.Path.GetExtension(adatok.FelelosBizonyitvanyPath).Equals(".pdf", StringComparison.OrdinalIgnoreCase),
+                adatok.JogosultsagMellekletMegnevezes, result);
+
+        await NormaFajlokHozzaadasaAsync(adatok.FenykepPaths ?? [], true, adatok.FenykepMellekletMegnevezes, result);
+        return result;
+    }
+
+    private async Task NormaFajlokHozzaadasaAsync(IEnumerable<string> paths, bool kep, string cimke, List<VillamNormaPdfMelleklet> result)
+    {
+        foreach (var path in paths)
+        {
+            var bytes = await FileStorageService.GetFileBytesAsync(path);
+            if (bytes == null || bytes.Length == 0)
+                throw new InvalidOperationException($"A melléklet fájl nem olvasható: {System.IO.Path.GetFileName(path)}");
+            result.Add(new VillamNormaPdfMelleklet { Cimke = cimke, Tartalom = bytes, Kep = kep });
+        }
+    }
+
+    private async Task VvnPdfLetoltesAsync(Meres meres)
+    {
+        try
+        {
+            var friss = await MeresService.GetByIdAsync(meres.Id);
+            if (friss == null || string.IsNullOrWhiteSpace(friss.VillamNormaAdatokJson))
+            {
+                Snackbar.Add("Ehhez a méréshez még nincs elmentett norma szerinti VV jegyzőkönyv adat.", Severity.Warning);
+                return;
+            }
+
+            var adatok = System.Text.Json.JsonSerializer.Deserialize<VillamNormaAdatok>(
+                friss.VillamNormaAdatokJson,
+                new System.Text.Json.JsonSerializerOptions { PropertyNameCaseInsensitive = true });
+            if (adatok == null)
+            {
+                Snackbar.Add("A mentett norma szerinti VV jegyzőkönyv adatai nem olvashatók.", Severity.Warning);
+                return;
+            }
+
+            var mellekletek = await VillamNormaPdfMellekletekBetolteseAsync(adatok);
+            var kibocsatoCegId = adatok.KibocsatoCegId ?? friss.KibocsatoCegId ?? TenantService.GetCurrentCegId();
+            var ceg = await CegService.GetByIdAsync(kibocsatoCegId);
+            var cegLogo = !string.IsNullOrWhiteSpace(ceg?.LogoPath)
+                ? await FileStorageService.GetFileBytesAsync(ceg.LogoPath)
+                : null;
+            var pdfBytes = await VillamNormaPdfService.GeneralasAsync(adatok, mellekletek, ceg, cegLogo);
+            var fileName = $"{(string.IsNullOrWhiteSpace(adatok.JegyzokonyvSzam) ? $"Villamvedelmi-Norma-{friss.Id:D6}" : adatok.JegyzokonyvSzam.Replace('/', '-'))}.pdf";
+            await JS.InvokeVoidAsync("downloadFileFromBytes", fileName, "application/pdf", pdfBytes);
+        }
+        catch (Exception ex)
+        {
+            Snackbar.Add($"Hiba a norma szerinti VV PDF létrehozásakor: {ex.Message}", Severity.Error);
+        }
     }
 
     /// <summary>A mérések listájából letölti a mentett VVN-NEM (Nem norma szerinti villámvédelmi) jegyzőkönyv PDF-jét.</summary>
@@ -2192,6 +2438,12 @@
     {
         _dialogNyitva = false;
 
+        if (m.Tipus == "VVN")
+        {
+            Navigation.NavigateTo($"/villam-norma-szerkeszto/{m.Id}");
+            return;
+        }
+
         if (m.Tipus == "AVK")
         {
             Navigation.NavigateTo($"/avk-szerkeszto/{m.Id}");
@@ -2269,6 +2521,12 @@
     }
     private async Task MellekletPdfLetoltes(MellekletJegyzokonyv melleklet)
     {
+        if (melleklet.Tipus == "VVN")
+        {
+            await MellekletVillamNormaPdfLetoltes(melleklet);
+            return;
+        }
+
         if (!melleklet.MellekletMeresId.HasValue)
         {
             Snackbar.Add("A letöltéshez először nyissa meg a melléklet szerkesztőjét (MEGNYITÁS gomb) és mentse el az adatokat!", Severity.Warning);
@@ -2291,6 +2549,45 @@
         {
             await MellekletSziPdfLetoltes(melleklet);
         }
+    }
+
+    private async Task MellekletVillamNormaPdfLetoltes(MellekletJegyzokonyv melleklet)
+    {
+        try
+        {
+            var friss = await MellekletService.GetByIdAsync(melleklet.Id);
+            if (string.IsNullOrWhiteSpace(friss?.AdatokJson))
+            {
+                Snackbar.Add("A VV jegyzőkönyv még nem tartalmaz mentett adatokat.", Severity.Warning);
+                return;
+            }
+
+            var adatok = System.Text.Json.JsonSerializer.Deserialize<VillamNormaAdatok>(
+                friss.AdatokJson,
+                new System.Text.Json.JsonSerializerOptions { PropertyNameCaseInsensitive = true });
+            if (adatok == null)
+            {
+                Snackbar.Add("A VV jegyzőkönyv adatai nem olvashatók.", Severity.Error);
+                return;
+            }
+
+            var mellekletek = await VillamNormaPdfMellekletekBetolteseAsync(adatok);
+            var forrasMeres = await MeresService.GetByIdAsync(melleklet.MeresId);
+            var kibocsatoCegId = adatok.KibocsatoCegId ?? forrasMeres?.KibocsatoCegId ?? TenantService.GetCurrentCegId();
+            var ceg = await CegService.GetByIdAsync(kibocsatoCegId);
+            var cegLogo = !string.IsNullOrWhiteSpace(ceg?.LogoPath)
+                ? await FileStorageService.GetFileBytesAsync(ceg.LogoPath)
+                : null;
+            var pdfBytes = await VillamNormaPdfService.GeneralasAsync(adatok, mellekletek, ceg, cegLogo);
+            if (pdfBytes is { Length: > 0 })
+            {
+                await JS.InvokeVoidAsync("downloadFileFromBytes", $"{melleklet.Szam.Replace('/', '-')}.pdf", "application/pdf", pdfBytes);
+                Snackbar.Add("Letöltés indult!", Severity.Success);
+            }
+            else
+                Snackbar.Add("PDF dokumentum nem generálható.", Severity.Warning);
+        }
+        catch (Exception ex) { Snackbar.Add($"PDF letöltés hiba: {ex.Message}", Severity.Error); }
     }
 
     private async Task MellekletHvmPdfLetoltes(MellekletJegyzokonyv melleklet)
@@ -2398,6 +2695,7 @@
     private bool _ujUgyfelDialogNyitva = false;
     private bool _ujUgyfelMentes = false;
     private Ugyfel? _ujUgyfel;
+    private string? _navTelephelyCim;
 
     // Új telephely a mérés dialóguson belül
     private bool _ujTelephelyDialogNyitva = false;

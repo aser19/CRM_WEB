@@ -82,7 +82,7 @@ public static class SzigetelesErtekeles
             decimal korrigalt;
             try
             {
-                korrigalt = mert / 1_000_000m * (sor.KabelHosszMeter.Value / 1000m) * tenyezo;
+                korrigalt = mert * (sor.KabelHosszMeter.Value / 1000m) * tenyezo;
             }
             catch (OverflowException)
             {

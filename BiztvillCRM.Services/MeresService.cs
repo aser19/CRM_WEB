@@ -4,6 +4,7 @@ using BiztvillCRM.Services.Interfaces;
 using BiztvillCRM.Shared.Enums;
 using BiztvillCRM.Shared.Models;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Logging;
 using System.Text.Json;
 
 namespace BiztvillCRM.Services;
@@ -14,14 +15,16 @@ public class MeresService : IMeresService
     private readonly ITenantService _tenantService;
     private readonly IMunkaszamService _munkaszamService;
     private readonly MeresVerzioRogzito _verzioRogzito;
+    private readonly ILogger<MeresService> _logger;
 
     public MeresService(IDbContextFactory<CrmDbContext> contextFactory, ITenantService tenantService,
-        IMunkaszamService munkaszamService, MeresVerzioRogzito verzioRogzito)
+        IMunkaszamService munkaszamService, MeresVerzioRogzito verzioRogzito, ILogger<MeresService> logger)
     {
         _contextFactory = contextFactory;
         _tenantService = tenantService;
         _munkaszamService = munkaszamService;
         _verzioRogzito = verzioRogzito;
+        _logger = logger;
     }
 
     private async Task RogzitLezartAllapototModositasElottAsync(CrmDbContext context, Meres meres)
@@ -63,11 +66,67 @@ public class MeresService : IMeresService
             if (!eredetiCegId.HasValue || !elerhetoCegek.Contains(eredetiCegId.Value) || !elerhetoCegek.Contains(celUgyfel.CegId))
                 throw new UnauthorizedAccessException("Nincs jogosultsága a mérés vagy a kiválasztott ügyfél módosításához.");
         }
-        if (!await context.Telephelyek.AnyAsync(t => t.Id == telephelyId && t.UgyfelId == ugyfelId))
-            throw new InvalidOperationException("A telephely nem tartozik a kiválasztott ügyfélhez.");
-        if (await context.MellekletJegyzokonyvek.AnyAsync(m => m.MellekletMeresId == meres.Id))
-            throw new InvalidOperationException("A melléklet telephelyét a főmérésen kell módosítani.");
+        var celTelephely = await context.Telephelyek.AsNoTracking()
+            .Where(t => t.Id == telephelyId && t.UgyfelId == ugyfelId)
+            .Select(t => new { t.Nev, t.Cim })
+            .SingleOrDefaultAsync()
+            ?? throw new InvalidOperationException("A telephely nem tartozik a kiválasztott ügyfélhez.");
+        var mellekletek = await EllenorzottMellekletekAsync(context, meres);
+        var helyszin = $"{celTelephely.Nev} - {celTelephely.Cim}";
+        var megrendelo = meres.UgyfelId != ugyfelId ? celUgyfel.Nev : null;
+        meres.JegyzokonyvAdatokJson = MeresDokumentumAdatok.UjHelyszin(meres.JegyzokonyvAdatokJson, helyszin, megrendelo);
+        meres.VillamNemNormaAdatokJson = MeresDokumentumAdatok.UjHelyszin(meres.VillamNemNormaAdatokJson, helyszin);
+        meres.VillamNormaAdatokJson = MeresDokumentumAdatok.UjHelyszin(meres.VillamNormaAdatokJson, helyszin);
+        MellekletekHelyszine(mellekletek, helyszin, megrendelo, ugyfelId, telephelyId);
+        meres.UgyfelId = ugyfelId.Value;
+        meres.TelephelyId = telephelyId.Value;
+        meres.HelyisegId = null;
+    }
 
+    private async Task EllenorizHelyszinModositasJogosultsagotAsync(CrmDbContext context, Meres meres)
+    {
+        if (string.IsNullOrWhiteSpace(_tenantService.GetCurrentUserId()))
+            throw new UnauthorizedAccessException("A helyszín módosításához bejelentkezett felhasználó szükséges.");
+        var cegId = await context.Ugyfelek.Where(u => u.Id == meres.UgyfelId).Select(u => (int?)u.CegId).SingleOrDefaultAsync();
+        if (!cegId.HasValue || (!_tenantService.IsInRole(FelhasznaloSzerepkor.Admin) &&
+            !(await _tenantService.GetElerhhetoCegIdsAsync()).Contains(cegId.Value)))
+            throw new UnauthorizedAccessException("Nincs jogosultsága a mérés helyszínének módosításához.");
+    }
+
+    private async Task FoHelyszinValtozasAsync(CrmDbContext context, Meres meres, string? elozoJson)
+    {
+        if (elozoJson == meres.JegyzokonyvAdatokJson ||
+            !await context.MellekletJegyzokonyvek.AnyAsync(m => m.MeresId == meres.Id &&
+                (m.Tipus == "HVM" || m.Tipus == "AVK" || m.Tipus == "SZI"))) return;
+        var ujHelyszin = MeresDokumentumAdatok.VizsgalatHelye(meres.JegyzokonyvAdatokJson);
+        if (string.IsNullOrWhiteSpace(ujHelyszin) || ujHelyszin == MeresDokumentumAdatok.VizsgalatHelye(elozoJson)) return;
+        await EllenorizHelyszinModositasJogosultsagotAsync(context, meres);
+        MellekletekHelyszine(await EllenorzottMellekletekAsync(context, meres), ujHelyszin);
+    }
+
+    public async Task MellekletekHelyszinenekJavitasaAsync(int meresId, string vartHelyszin)
+    {
+        await using var context = await _contextFactory.CreateDbContextAsync();
+        await using var transaction = await context.Database.BeginTransactionAsync(IsolationLevel.Serializable);
+        var meres = await context.Meresek.SingleOrDefaultAsync(m => m.Id == meresId)
+            ?? throw new InvalidOperationException("A főmérés nem található.");
+        await EllenorizHelyszinModositasJogosultsagotAsync(context, meres);
+        var helyszin = MeresDokumentumAdatok.VizsgalatHelye(meres.JegyzokonyvAdatokJson);
+        if (string.IsNullOrWhiteSpace(helyszin) || helyszin != vartHelyszin)
+            throw new InvalidOperationException("A főjegyzőkönyv helyszíne hiányzik vagy időközben megváltozott. Frissítse a listát és próbálja újra.");
+        var mellekletek = await EllenorzottMellekletekAsync(context, meres);
+        if (!mellekletek.Any(m => m.Tipus is "HVM" or "AVK" or "SZI"))
+            throw new InvalidOperationException("A méréshez nem tartozik HVM-, AVK- vagy SZI-melléklet.");
+        await RogzitLezartAllapototModositasElottAsync(context, meres);
+        MellekletekHelyszine(mellekletek, helyszin);
+        await context.SaveChangesAsync();
+        await transaction.CommitAsync();
+    }
+
+    private static async Task<List<MellekletJegyzokonyv>> EllenorzottMellekletekAsync(CrmDbContext context, Meres meres)
+    {
+        if (await context.MellekletJegyzokonyvek.AnyAsync(m => m.MellekletMeresId == meres.Id))
+            throw new InvalidOperationException("A melléklet helyszínét a főmérésen kell módosítani.");
         var mellekletek = await context.MellekletJegyzokonyvek
             .Include(m => m.MellekletMeres).Where(m => m.MeresId == meres.Id).ToListAsync();
         var kapcsolt = mellekletek.Where(m => m.MellekletMeresId.HasValue).ToList();
@@ -77,19 +136,35 @@ public class MeresService : IMeresService
             await context.MellekletJegyzokonyvek.AnyAsync(m => ids.Contains(m.MeresId) ||
                 (m.MeresId != meres.Id && m.MellekletMeresId.HasValue && ids.Contains(m.MellekletMeresId.Value))))
             throw new InvalidOperationException("A mellékletek kapcsolatai nem egyértelműek vagy eltérnek a főmérés ügyfelétől, telephelyétől. A kapcsolatok rendezése szükséges.");
+        return mellekletek;
+    }
 
+    private static void MellekletekHelyszine(IEnumerable<MellekletJegyzokonyv> mellekletek, string helyszin,
+        string? megrendelo = null, int? ugyfelId = null, int? telephelyId = null)
+    {
         var most = DateTime.UtcNow;
-        foreach (var melleklet in kapcsolt)
+        foreach (var melleklet in mellekletek)
         {
-            var gyermek = melleklet.MellekletMeres!;
-            gyermek.UgyfelId = ugyfelId.Value;
-            gyermek.TelephelyId = telephelyId.Value;
-            gyermek.HelyisegId = null;
+            if (!ugyfelId.HasValue && melleklet.Tipus is not ("HVM" or "AVK" or "SZI")) continue;
+            melleklet.AdatokJson = melleklet.Tipus switch
+            {
+                "HVM" => MeresDokumentumAdatok.UjHvmHelyszin(melleklet.AdatokJson, helyszin),
+                "AVK" or "SZI" => MeresDokumentumAdatok.UjHelyszin(melleklet.AdatokJson, helyszin, megrendelo),
+                _ => melleklet.AdatokJson
+            };
+            melleklet.Modositva = most;
+            if (melleklet.MellekletMeres is not { } gyermek) continue;
+            if (ugyfelId.HasValue && telephelyId.HasValue)
+            {
+                gyermek.UgyfelId = ugyfelId.Value;
+                gyermek.TelephelyId = telephelyId.Value;
+                gyermek.HelyisegId = null;
+            }
+            gyermek.JegyzokonyvAdatokJson = MeresDokumentumAdatok.UjHelyszin(gyermek.JegyzokonyvAdatokJson, helyszin, megrendelo);
+            gyermek.VillamNemNormaAdatokJson = MeresDokumentumAdatok.UjHelyszin(gyermek.VillamNemNormaAdatokJson, helyszin);
+            gyermek.VillamNormaAdatokJson = MeresDokumentumAdatok.UjHelyszin(gyermek.VillamNormaAdatokJson, helyszin);
             gyermek.Modositva = most;
         }
-        meres.UgyfelId = ugyfelId.Value;
-        meres.TelephelyId = telephelyId.Value;
-        meres.HelyisegId = null;
     }
 
     public async Task<List<Meres>> GetAllAsync(bool includeInaktivak = false)
@@ -229,7 +304,8 @@ public class MeresService : IMeresService
             throw new InvalidOperationException("Az AI mérési adatokat a mérés szerkesztőjében előbb ellenőrizni kell.");
 
         await RogzitLezartAllapototModositasElottAsync(context, existing);
-        await UgyfelEsTelephelyValtasAsync(context, existing, meres.UgyfelId, meres.TelephelyId);
+        var elozoJson = existing.JegyzokonyvAdatokJson;
+        var telephelyValtozott = existing.UgyfelId != meres.UgyfelId || existing.TelephelyId != meres.TelephelyId;
         existing.MeresTipusId = meres.MeresTipusId;
         existing.Datum = meres.Datum;
         existing.KovetkezoDatum = meres.KovetkezoDatum;
@@ -248,6 +324,10 @@ public class MeresService : IMeresService
         }
         if (!string.IsNullOrWhiteSpace(meres.VillamNemNormaAdatokJson))
             existing.VillamNemNormaAdatokJson = meres.VillamNemNormaAdatokJson;
+        if (!string.IsNullOrWhiteSpace(meres.VillamNormaAdatokJson))
+            existing.VillamNormaAdatokJson = meres.VillamNormaAdatokJson;
+        await UgyfelEsTelephelyValtasAsync(context, existing, meres.UgyfelId, meres.TelephelyId);
+        if (!telephelyValtozott) await FoHelyszinValtozasAsync(context, existing, elozoJson);
         existing.KulsoJegyzokonyvPaths = meres.KulsoJegyzokonyvPaths;
         existing.Modositva = DateTime.UtcNow;
 
@@ -300,6 +380,48 @@ public class MeresService : IMeresService
         await transaction.CommitAsync();
     }
 
+    public async Task MasolatVeglegesTorleseAsync(int id)
+    {
+        if (!_tenantService.IsInRole(FelhasznaloSzerepkor.Admin) || string.IsNullOrWhiteSpace(_tenantService.GetCurrentUserId()))
+            throw new UnauthorizedAccessException("Másolatot véglegesen csak bejelentkezett adminisztrátor törölhet.");
+
+        await using var context = await _contextFactory.CreateDbContextAsync();
+        await using var transaction = await context.Database.BeginTransactionAsync(IsolationLevel.Serializable);
+        var meres = await context.Meresek.Include(m => m.Tagek).SingleOrDefaultAsync(m => m.Id == id)
+            ?? throw new InvalidOperationException("A másolat nem található.");
+        if (!(meres.Megjegyzes?.TrimEnd(' ').EndsWith("- copy", StringComparison.OrdinalIgnoreCase) ?? false))
+            throw new InvalidOperationException("Csak a '- copy' jelölésű mérés törölhető ezzel a művelettel.");
+        if (await context.MellekletJegyzokonyvek.AnyAsync(m => m.MellekletMeresId == id))
+            throw new InvalidOperationException("A mellékletet a főmérés részeként kell törölni.");
+
+        var mellekletek = await context.MellekletJegyzokonyvek
+            .Include(m => m.MellekletMeres).ThenInclude(m => m!.Tagek)
+            .Where(m => m.MeresId == id).ToListAsync();
+        var gyerekek = mellekletek.Where(m => m.MellekletMeresId.HasValue).ToList();
+        var gyerekIds = gyerekek.Select(m => m.MellekletMeresId!.Value).ToList();
+        if (gyerekIds.Contains(id) || gyerekIds.Distinct().Count() != gyerekIds.Count ||
+            gyerekek.Any(m => m.MellekletMeres is null || m.MellekletMeres.UgyfelId != meres.UgyfelId || m.MellekletMeres.TelephelyId != meres.TelephelyId) ||
+            await context.MellekletJegyzokonyvek.AnyAsync(m => gyerekIds.Contains(m.MeresId) ||
+                (m.MeresId != id && m.MellekletMeresId.HasValue && gyerekIds.Contains(m.MellekletMeresId.Value))))
+            throw new InvalidOperationException("A mellékletek kapcsolatai nem egyértelműek; a másolat nem törölhető.");
+
+        var telepitve = await context.Database.SqlQuery<int>($"SELECT CASE WHEN OBJECT_ID(N'dbo.MeresMasolatVerziokTorlese', N'P') IS NULL THEN 0 ELSE 1 END AS [Value]").SingleAsync();
+        if (telepitve == 0)
+            throw new InvalidOperationException("A másolat törléséhez előbb futtatni kell a MeresMasolatTorles_Migration.sql szkriptet.");
+        foreach (var meresId in gyerekIds.Prepend(id))
+            await context.Database.ExecuteSqlInterpolatedAsync($"EXEC dbo.MeresMasolatVerziokTorlese @FoMeresId={id}, @MeresId={meresId}");
+
+        var gyerekMeresek = gyerekek.Select(m => m.MellekletMeres!).ToList();
+        context.MellekletJegyzokonyvek.RemoveRange(mellekletek);
+        await context.SaveChangesAsync();
+        context.Meresek.RemoveRange(gyerekMeresek);
+        context.Meresek.Remove(meres);
+        await context.SaveChangesAsync();
+        await transaction.CommitAsync();
+        _logger.LogWarning("Mérésmásolat és verziói véglegesen törölve. Mérés: {MeresId}, felhasználó: {UserId}, mellékletek: {MellekletDb}",
+            id, _tenantService.GetCurrentUserId(), mellekletek.Count);
+    }
+
     public async Task<JegyzokonyvAdatok?> BetoltJegyzokonyvAdatokAsync(int meresId)
     {
         await using var context = await _contextFactory.CreateDbContextAsync();
@@ -322,8 +444,12 @@ public class MeresService : IMeresService
             if (AiEllenorzesSzukseges(meres.JegyzokonyvAdatokJson) && !adatok.AiMeresiAdatokEllenorzeseSzukseges)
                 throw new InvalidOperationException("Az AI-adatok ellenőrzését a mérés szerkesztőjében kell elvégezni.");
             await RogzitLezartAllapototModositasElottAsync(context, meres);
-            await UgyfelEsTelephelyValtasAsync(context, meres, ugyfelId, telephelyId);
+            var elozoJson = meres.JegyzokonyvAdatokJson;
+            var telephelyValtozott = ugyfelId.HasValue && telephelyId.HasValue &&
+                (meres.UgyfelId != ugyfelId || meres.TelephelyId != telephelyId);
             meres.JegyzokonyvAdatokJson = JsonSerializer.Serialize(adatok);
+            await UgyfelEsTelephelyValtasAsync(context, meres, ugyfelId, telephelyId);
+            if (!telephelyValtozott) await FoHelyszinValtozasAsync(context, meres, elozoJson);
             await context.SaveChangesAsync();
             await transaction.CommitAsync();
         }
@@ -332,6 +458,33 @@ public class MeresService : IMeresService
     private static bool AiEllenorzesSzukseges(string? json) => !string.IsNullOrWhiteSpace(json) &&
         json.Contains(nameof(JegyzokonyvAdatok.AiMeresiAdatokEllenorzeseSzukseges), StringComparison.OrdinalIgnoreCase) &&
         JsonSerializer.Deserialize<JegyzokonyvAdatok>(json, new JsonSerializerOptions { PropertyNameCaseInsensitive = true })?.AiMeresiAdatokEllenorzeseSzukseges == true;
+
+    public async Task MentesVillamNormaAdatokkalAsync(
+        int meresId, string adatokJson, bool kesz, bool megfelel, DateTime? kovetkezoDatum, DateTime? vizsgalatIdopontja = null,
+        int? kibocsatoCegId = null, int? ugyfelId = null, int? telephelyId = null)
+    {
+        await using var context = await _contextFactory.CreateDbContextAsync();
+        await using var transaction = await context.Database.BeginTransactionAsync(IsolationLevel.Serializable);
+
+        var meres = await context.Meresek.FindAsync(meresId)
+            ?? throw new InvalidOperationException("A norma szerinti villámvédelmi mérés nem található.");
+        await RogzitLezartAllapototModositasElottAsync(context, meres);
+        meres.VillamNormaAdatokJson = adatokJson;
+        if (vizsgalatIdopontja.HasValue)
+            meres.Datum = vizsgalatIdopontja.Value;
+        if (kibocsatoCegId.HasValue)
+            meres.KibocsatoCegId = kibocsatoCegId.Value;
+        if (ugyfelId.HasValue)
+            meres.UgyfelId = ugyfelId.Value;
+        if (telephelyId.HasValue)
+            meres.TelephelyId = telephelyId.Value;
+        meres.MeresStatusz = kesz ? MeresStatusz.Elvegezve : MeresStatusz.Folyamatban;
+        meres.Eredmeny = kesz ? (megfelel ? "MEGFELELT" : "NEM FELELT MEG") : null;
+        meres.KovetkezoDatum = kesz ? kovetkezoDatum : null;
+        meres.Modositva = DateTime.UtcNow;
+        await context.SaveChangesAsync();
+        await transaction.CommitAsync();
+    }
 
     public async Task StatuszFrissitesAsync(int meresId, MeresStatusz statusz, string? eredmeny)
     {
@@ -374,8 +527,12 @@ public class MeresService : IMeresService
             if (adatok.AiMeresiAdatokEllenorzeseSzukseges && (statusz == MeresStatusz.Elvegezve || !string.IsNullOrWhiteSpace(eredmeny)))
                 throw new InvalidOperationException("Az AI mérési adatokat előbb ellenőrizni kell.");
             await RogzitLezartAllapototModositasElottAsync(context, meres);
-            await UgyfelEsTelephelyValtasAsync(context, meres, ugyfelId, telephelyId);
+            var elozoJson = meres.JegyzokonyvAdatokJson;
+            var telephelyValtozott = ugyfelId.HasValue && telephelyId.HasValue &&
+                (meres.UgyfelId != ugyfelId || meres.TelephelyId != telephelyId);
             meres.JegyzokonyvAdatokJson = JsonSerializer.Serialize(adatok);
+            await UgyfelEsTelephelyValtasAsync(context, meres, ugyfelId, telephelyId);
+            if (!telephelyValtozott) await FoHelyszinValtozasAsync(context, meres, elozoJson);
             meres.MeresStatusz = statusz;
             meres.Eredmeny = eredmeny;
             meres.Modositva = DateTime.UtcNow;
@@ -465,6 +622,7 @@ public class MeresService : IMeresService
     public async Task<Meres> DuplikalAsync(int meresId)
     {
         await using var context = await _contextFactory.CreateDbContextAsync();
+        await using var transaction = await context.Database.BeginTransactionAsync(IsolationLevel.Serializable);
 
         var eredeti = await context.Meresek
             .Include(m => m.Ugyfel)
@@ -485,13 +643,24 @@ public class MeresService : IMeresService
             .ToListAsync();
 
         string? ujFoJegyzokonyvSzam = null;
-        if (!string.IsNullOrWhiteSpace(eredeti.JegyzokonyvAdatokJson) || mellekletek.Any())
+        if (!string.IsNullOrWhiteSpace(eredeti.JegyzokonyvAdatokJson) || !string.IsNullOrWhiteSpace(eredeti.VillamNemNormaAdatokJson) || !string.IsNullOrWhiteSpace(eredeti.VillamNormaAdatokJson) || mellekletek.Any())
         {
-            ujFoJegyzokonyvSzam = await _munkaszamService.GeneralKovetkezoMunkaszamAsync(eredeti.Ugyfel!.CegId, eredeti.MeresTipusId);
+            for (var kiserlet = 0; kiserlet < 10000; kiserlet++)
+            {
+                var jelolt = await _munkaszamService.GeneralKovetkezoMunkaszamAsync(eredeti.Ugyfel!.CegId, eredeti.MeresTipusId);
+                var foglalt = await context.Meresek.AnyAsync(m =>
+                    (m.JegyzokonyvAdatokJson != null && m.JegyzokonyvAdatokJson.Contains(jelolt)) ||
+                    (m.VillamNemNormaAdatokJson != null && m.VillamNemNormaAdatokJson.Contains(jelolt)) ||
+                    (m.VillamNormaAdatokJson != null && m.VillamNormaAdatokJson.Contains(jelolt))) ||
+                    await context.MellekletJegyzokonyvek.AnyAsync(m => m.Szam.Contains(jelolt));
+                if (!foglalt) { ujFoJegyzokonyvSzam = jelolt; break; }
+            }
+            if (ujFoJegyzokonyvSzam is null)
+                throw new InvalidOperationException("Nem sikerült szabad jegyzőkönyvszámot előállítani.");
         }
 
         var ujJegyzokonyvAdatokJson = ujFoJegyzokonyvSzam != null
-            ? FrissitJegyzokonyvSzam(eredeti.JegyzokonyvAdatokJson, ujFoJegyzokonyvSzam)
+            ? MeresDokumentumAdatok.UjFoSzam(eredeti.JegyzokonyvAdatokJson, ujFoJegyzokonyvSzam)
             : eredeti.JegyzokonyvAdatokJson;
 
         var masolat = new Meres
@@ -500,6 +669,7 @@ public class MeresService : IMeresService
             TelephelyId = eredeti.TelephelyId,
             HelyisegId = eredeti.HelyisegId,
             MeresTipusId = eredeti.MeresTipusId,
+            KibocsatoCegId = eredeti.KibocsatoCegId,
             Datum = eredeti.Datum,
             KovetkezoDatum = eredeti.KovetkezoDatum,
             Eredmeny = eredeti.Eredmeny,
@@ -508,6 +678,12 @@ public class MeresService : IMeresService
                 ? "- copy"
                 : $"{eredeti.Megjegyzes} - copy",
             JegyzokonyvAdatokJson = ujJegyzokonyvAdatokJson,
+            VillamNemNormaAdatokJson = ujFoJegyzokonyvSzam != null
+                ? MeresDokumentumAdatok.UjVillamSzam(eredeti.VillamNemNormaAdatokJson, ujFoJegyzokonyvSzam)
+                : eredeti.VillamNemNormaAdatokJson,
+            VillamNormaAdatokJson = ujFoJegyzokonyvSzam != null
+                ? MeresDokumentumAdatok.UjVillamNormaSzam(eredeti.VillamNormaAdatokJson, ujFoJegyzokonyvSzam)
+                : eredeti.VillamNormaAdatokJson,
             Aktiv = true,
             Letrehozva = DateTime.UtcNow
         };
@@ -534,12 +710,15 @@ public class MeresService : IMeresService
                     TelephelyId = melleklet.MellekletMeres.TelephelyId,
                     HelyisegId = melleklet.MellekletMeres.HelyisegId,
                     MeresTipusId = melleklet.MellekletMeres.MeresTipusId,
+                    KibocsatoCegId = melleklet.MellekletMeres.KibocsatoCegId,
                     Datum = melleklet.MellekletMeres.Datum,
                     KovetkezoDatum = melleklet.MellekletMeres.KovetkezoDatum,
                     Eredmeny = melleklet.MellekletMeres.Eredmeny,
                     MeresStatusz = melleklet.MellekletMeres.MeresStatusz,
                     Megjegyzes = melleklet.MellekletMeres.Megjegyzes,
-                    JegyzokonyvAdatokJson = FrissitJegyzokonyvSzam(melleklet.MellekletMeres.JegyzokonyvAdatokJson, ujMellekletSzam),
+                    JegyzokonyvAdatokJson = MeresDokumentumAdatok.UjMellekletSzam(melleklet.MellekletMeres.JegyzokonyvAdatokJson, ujMellekletSzam),
+                    VillamNemNormaAdatokJson = MeresDokumentumAdatok.UjVillamSzam(melleklet.MellekletMeres.VillamNemNormaAdatokJson, ujMellekletSzam),
+                    VillamNormaAdatokJson = MeresDokumentumAdatok.UjVillamNormaSzam(melleklet.MellekletMeres.VillamNormaAdatokJson, ujMellekletSzam),
                     Aktiv = true,
                     Letrehozva = DateTime.UtcNow
                 };
@@ -555,7 +734,12 @@ public class MeresService : IMeresService
                 Tipus = melleklet.Tipus,
                 Szam = ujMellekletSzam,
                 Statusz = melleklet.Statusz,
-                AdatokJson = melleklet.AdatokJson,
+                AdatokJson = melleklet.Tipus switch
+                {
+                    "HVM" or "AVK" or "SZI" => MeresDokumentumAdatok.UjMellekletSzam(melleklet.AdatokJson, ujMellekletSzam),
+                    "VVN-NEM" => MeresDokumentumAdatok.UjVillamSzam(melleklet.AdatokJson, ujMellekletSzam),
+                    _ => melleklet.AdatokJson
+                },
                 MellekletMeresId = ujMellekletMeresId,
                 Letrehozva = DateTime.UtcNow
             };
@@ -564,25 +748,9 @@ public class MeresService : IMeresService
         }
 
         await context.SaveChangesAsync();
+        await transaction.CommitAsync();
 
         return masolat;
-    }
-
-    private static string? FrissitJegyzokonyvSzam(string? jegyzokonyvAdatokJson, string ujSzam)
-    {
-        if (string.IsNullOrWhiteSpace(jegyzokonyvAdatokJson)) return jegyzokonyvAdatokJson;
-        try
-        {
-            var adatok = JsonSerializer.Deserialize<JegyzokonyvAdatok>(jegyzokonyvAdatokJson);
-            if (adatok == null) return jegyzokonyvAdatokJson;
-
-            adatok.JegyzokonyvSzam = ujSzam;
-            return JsonSerializer.Serialize(adatok);
-        }
-        catch
-        {
-            return jegyzokonyvAdatokJson;
-        }
     }
 
     // --- Tagek ---

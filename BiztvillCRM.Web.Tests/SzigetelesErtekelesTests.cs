@@ -13,12 +13,12 @@ public sealed class SzigetelesErtekelesTests
         KabelFeszultseg = SzigetelesErtekeles.Kisfeszultseg,
         KabelKeresztmetszet = 25,
         KabelErekSzama = 2,
-        L1N = "500000000", L2N = "-", L3N = "-", PeL1 = "-", PeL2 = "-", PeL3 = "-", PeN = "-",
+        L1N = "500", L2N = "-", L3N = "-", PeL1 = "-", PeL2 = "-", PeL3 = "-", PeN = "-",
         L1L2 = "-", L1L3 = "-", L2L3 = "-", L123N = "-", PeL123N = "-", PeL123 = "-"
     };
 
     [TestMethod]
-    public void OhmotAtvaltjaEsHosszalSzamolAHataronMegfelel()
+    public void MegaohmotHosszalSzamolAHataronMegfelel()
     {
         var eredmeny = SzigetelesErtekeles.Kiertekel(Sor());
         Assert.AreEqual(1m, eredmeny.HomersekletTenyezo);
@@ -28,17 +28,31 @@ public sealed class SzigetelesErtekelesTests
     }
 
     [TestMethod]
-    public void MindenMeresiPontotAtvaltEsElfogadjaATizedesVesszot()
+    public void MindenMeresiPontotKorrigalEsElfogadjaATizedesVesszot()
     {
         var sor = Sor();
         sor.L1N = "0,97";
-        sor.L2N = sor.L3N = sor.PeL1 = sor.PeL2 = sor.PeL3 = sor.PeN = "100000000";
-        sor.L1L2 = sor.L1L3 = sor.L2L3 = sor.L123N = sor.PeL123N = sor.PeL123 = "100000000";
+        sor.L2N = sor.L3N = sor.PeL1 = sor.PeL2 = sor.PeL3 = sor.PeN = "100";
+        sor.L1L2 = sor.L1L3 = sor.L2L3 = sor.L123N = sor.PeL123N = sor.PeL123 = "100";
         var eredmeny = SzigetelesErtekeles.Kiertekel(sor);
         Assert.AreEqual(13, eredmeny.Ertekek.Count);
-        Assert.AreEqual(0.000000097m, eredmeny.Ertekek.Single(e => e.Nev == "L1-N").Korrigalt);
+        Assert.AreEqual(0.097m, eredmeny.Ertekek.Single(e => e.Nev == "L1-N").Korrigalt);
         Assert.AreEqual(10m, eredmeny.Ertekek.Single(e => e.Nev == "PE-L1,2,3").Korrigalt);
         Assert.AreEqual("NM", eredmeny.Minosites);
+    }
+
+    [TestMethod]
+    public void PeNMeresMegaohmbanAHosszalEsHomerseklettelSzamol()
+    {
+        var sor = Sor();
+        sor.KabelHomerseklet = 17m;
+        sor.L1N = "-";
+        sor.PeN = "1980";
+        var eredmeny = SzigetelesErtekeles.Kiertekel(sor);
+        Assert.AreEqual(0.6m, eredmeny.HomersekletTenyezo);
+        Assert.AreEqual(118.8m, eredmeny.Ertekek.Single().Korrigalt);
+        Assert.AreEqual(50m, eredmeny.Hatarertek);
+        Assert.AreEqual("M", eredmeny.Minosites);
     }
 
     [TestMethod]
@@ -46,7 +60,7 @@ public sealed class SzigetelesErtekelesTests
     {
         var sor = Sor();
         sor.KabelHomerseklet = 20.5m;
-        sor.L1N = "444444444";
+        sor.L1N = "444.444444";
         var eredmeny = SzigetelesErtekeles.Kiertekel(sor);
         Assert.AreEqual(1.125m, eredmeny.HomersekletTenyezo);
         Assert.AreEqual(49.99999995m, eredmeny.Ertekek.Single().Korrigalt);
@@ -127,11 +141,11 @@ public sealed class SzigetelesErtekelesTests
     public void AlsokorlatCsakAkkorMegfeleloHaElEriAHatarerteket()
     {
         var sor = Sor();
-        sor.L1N = ">100000000";
+        sor.L1N = ">100";
         Assert.AreEqual("Nem eldönthető", SzigetelesErtekeles.Kiertekel(sor).Minosites);
-        sor.L1N = ">500000000";
+        sor.L1N = ">500";
         Assert.AreEqual("M", SzigetelesErtekeles.Kiertekel(sor).Minosites);
-        sor.PeN = "100000000";
+        sor.PeN = "100";
         Assert.AreEqual("NM", SzigetelesErtekeles.Kiertekel(sor).Minosites);
     }
 
@@ -168,7 +182,7 @@ public sealed class SzigetelesErtekelesTests
         Assert.AreEqual(SzigetelesErtekeles.Kisfeszultseg, ujra.KabelFeszultseg);
         Assert.AreEqual(25, ujra.KabelKeresztmetszet);
         Assert.AreEqual(2, ujra.KabelErekSzama);
-        Assert.AreEqual("500000000", ujra.L1N);
+        Assert.AreEqual("500", ujra.L1N);
         Assert.AreEqual("M", SzigetelesErtekeles.Kiertekel(ujra).Minosites);
     }
 }

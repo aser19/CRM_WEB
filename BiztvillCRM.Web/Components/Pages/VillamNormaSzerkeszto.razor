@@ -1,0 +1,1739 @@
+@page "/villam-norma-szerkeszto/{MellekletId:int}"
+@page "/villam-norma-szerkeszto/meres/{MeresId:int}"
+@rendermode InteractiveServer
+@using BiztvillCRM.Shared.Models
+@using BiztvillCRM.Shared.Enums
+@using Microsoft.AspNetCore.Components.Forms
+@using BiztvillCRM.Services.Interfaces
+@inject IMellekletJegyzokonyvService MellekletService
+@inject IMeresService MeresService
+@inject IMeresTipusService MeresTipusService
+@inject IUgyfelService UgyfelService
+@inject ITelephelyService TelephelyService
+@inject IFelulvizsgaloService FelulvizsgaloService
+@inject ICegService CegService
+@inject ITenantService TenantService
+@inject IFileStorageService FileStorageService
+@inject IVillamNormaPdfService VillamNormaPdfService
+@inject IJSRuntime JS
+@inject ISnackbar Snackbar
+@inject NavigationManager Navigation
+@inject IEszkozService EszkozService
+@inject IKalibracioService KalibracioService
+
+<PageTitle>Norma szerinti villámvédelmi felülvizsgálat</PageTitle>
+
+@if (_betoltes)
+{
+    <MudProgressCircular Indeterminate="true" Class="mt-8" />
+}
+else if (!string.IsNullOrWhiteSpace(_hiba))
+{
+    <MudAlert Severity="Severity.Error">@_hiba</MudAlert>
+}
+else if (_melleklet == null && _onalloMeres == null)
+{
+    <MudAlert Severity="Severity.Error">A norma szerinti villámvédelmi mérés nem található.</MudAlert>
+}
+else
+{
+    <MudStack Row="true" Justify="Justify.SpaceBetween" AlignItems="AlignItems.Center" Class="mb-4">
+        <MudText Typo="Typo.h5">
+            <MudIcon Icon="@Icons.Material.Filled.Bolt" Class="mr-2" />
+            Norma szerinti villámvédelmi felülvizsgálat
+        </MudText>
+        <MudChip T="string" Color="Color.Secondary" Size="Size.Small">
+            @(_melleklet?.Szam ?? _adatok.JegyzokonyvSzam)
+        </MudChip>
+    </MudStack>
+
+    <MudAlert Severity="Severity.Info" Dense="true" Class="mb-4">
+        A szakaszok a csatolt mintajegyzőkönyv felépítését követik. @(_onalloMeres != null ? "Önálló mérésként rögzíted." : "A főjegyzőkönyv adatai előtöltődnek.")
+        A mérési, rendszerállapot- és hibaadatokat itt rögzítsd; a PDF a mentett adatokból készül.
+    </MudAlert>
+
+    <MudTabs @ref="_fulek" @bind-ActivePanelIndex="_aktivFul" Elevation="2" Rounded="true" ApplyEffectsToContainer="true" PanelClass="pa-4">
+        <MudTabPanel Text="Fejléc és alapadatok" Icon="@Icons.Material.Filled.Description">
+            <MudGrid>
+                <MudItem xs="12" md="4">
+                    <MudSelect T="string" @bind-Value="_adatok.VizsgalatTipusa" Label="A felülvizsgálat típusa" Variant="Variant.Outlined">
+                        @foreach (var tipus in VillamNormaAdatok.VizsgalatTipusok)
+                        {
+                            <MudSelectItem T="string" Value="@tipus">@tipus</MudSelectItem>
+                        }
+                    </MudSelect>
+                </MudItem>
+                <MudItem xs="12" md="4">
+                    <MudSelect T="string" @bind-Value="_adatok.VizsgalatTerjedelme" Label="A felülvizsgálat terjedelme" Variant="Variant.Outlined">
+                        <MudSelectItem T="string" Value="@VillamNormaAdatok.TerjedelemKulso">@VillamNormaAdatok.TerjedelemKulso</MudSelectItem>
+                        <MudSelectItem T="string" Value="@VillamNormaAdatok.TerjedelemBelso">@VillamNormaAdatok.TerjedelemBelso</MudSelectItem>
+                        <MudSelectItem T="string" Value="@VillamNormaAdatok.TerjedelemMindketto">@VillamNormaAdatok.TerjedelemMindketto</MudSelectItem>
+                    </MudSelect>
+                </MudItem>
+                <MudItem xs="12" md="4">
+                    <MudDatePicker Date="_adatok.VizsgalatIdopontja" DateChanged="VizsgalatIdopontjaValtozott" Label="Vizsgálat időpontja" DateFormat="yyyy.MM.dd" Variant="Variant.Outlined" />
+                </MudItem>
+                <MudItem xs="12" md="4">
+                    <MudDatePicker @bind-Date="_adatok.Kelt" Label="Jegyzőkönyv kelte" DateFormat="yyyy.MM.dd" Variant="Variant.Outlined" />
+                </MudItem>
+                <MudItem xs="12" md="6">
+                    <MudSelect T="int?" Value="_adatok.VizsgalatUgyfelId" ValueChanged="VizsgalatUgyfelValtozottAsync" Label="Vizsgálat tárgya / ügyfél" Variant="Variant.Outlined" Clearable="true">
+                        @foreach (var ugyfel in SzurtUgyfelek)
+                        {
+                            <MudSelectItem T="int?" Value="@((int?)ugyfel.Id)">@ugyfel.Nev</MudSelectItem>
+                        }
+                    </MudSelect>
+                </MudItem>
+                <MudItem xs="12" md="6">
+                    <MudSelect T="int?" Value="_adatok.TelephelyId" ValueChanged="TelephelyValtozott" Label="Vizsgálat helye / telephely" Variant="Variant.Outlined" Clearable="true" Disabled="@(!_telephelyek.Any())">
+                        @foreach (var telephely in SzurtVizsgalatiTelephelyek)
+                        {
+                            <MudSelectItem T="int?" Value="@((int?)telephely.Id)">@telephely.Nev — @telephely.Cim</MudSelectItem>
+                        }
+                    </MudSelect>
+                </MudItem>
+                <MudItem xs="12" md="6">
+                    <MudSelect T="int?" Value="_adatok.MegrendeloUgyfelId" ValueChanged="MegrendeloValtozott" Label="Megrendelő" Variant="Variant.Outlined" Clearable="true">
+                        @foreach (var ugyfel in SzurtUgyfelek)
+                        {
+                            <MudSelectItem T="int?" Value="@((int?)ugyfel.Id)">@ugyfel.Nev</MudSelectItem>
+                        }
+                    </MudSelect>
+                </MudItem>
+                <MudItem xs="12" md="6">
+                    <MudTextField @bind-Value="_adatok.Kapcsolattarto" Label="Kapcsolattartó" Variant="Variant.Outlined" />
+                </MudItem>
+                <MudItem xs="12" md="6">
+                    <MudTextField @bind-Value="_adatok.UzemiKisero" Label="Üzemi kísérő" Variant="Variant.Outlined" />
+                </MudItem>
+                <MudItem xs="12" md="6">
+                    <MudTextField @bind-Value="_adatok.VizsgalatIdotartama" Label="A vizsgálat időtartama" Variant="Variant.Outlined" />
+                </MudItem>
+                <MudItem xs="12">
+                    <MudTextField @bind-Value="_adatok.VizsgalatHatarai" Label="A vizsgálat határai" Lines="2" AutoGrow="true" Variant="Variant.Outlined" />
+                </MudItem>
+                <MudItem xs="12" md="4">
+                    <MudSelect T="int?" Value="_adatok.KibocsatoCegId" ValueChanged="KibocsatoCegValtozottAsync" Label="Vizsgálatot végző vállalkozás" Variant="Variant.Outlined">
+                        @foreach (var ceg in _elerhetoCegek)
+                        {
+                            <MudSelectItem T="int?" Value="@((int?)ceg.Id)">@ceg.Nev</MudSelectItem>
+                        }
+                    </MudSelect>
+                </MudItem>
+                <MudItem xs="12" md="4"><MudTextField Value="@_adatok.KiallitoCim" Label="Vállalkozás címe" ReadOnly="true" Variant="Variant.Outlined" /></MudItem>
+                <MudItem xs="12" md="4"><MudTextField Value="@_adatok.JegyzokonyvSzam" Label="Vizsgálat száma" ReadOnly="true" Variant="Variant.Outlined" /></MudItem>
+                <MudItem xs="12" md="4">
+                    <MudSelect T="int?" Value="_adatok.FelelosFelulvizsgaloId" ValueChanged="FelelosValtozott" Label="Felelős felülvizsgáló" Variant="Variant.Outlined" Clearable="true">
+                        <MudSelectItem T="int?" Value="null">-- Válassz --</MudSelectItem>
+                        @foreach (var szemely in _felulvizsgalok.Where(f => f.LehetFelelosFelulvizsgalo))
+                        {
+                            <MudSelectItem T="int?" Value="@((int?)szemely.Id)">@szemely.Nev</MudSelectItem>
+                        }
+                    </MudSelect>
+                </MudItem>
+                <MudItem xs="12" md="4"><MudTextField Value="@_adatok.FelelosBizonyitvany" Label="Felelős vizsgabizonyítvány száma" ReadOnly="true" Variant="Variant.Outlined" /></MudItem>
+                <MudItem xs="12" md="4">
+                    <MudSelect T="int?" Value="_adatok.SegitoFelulvizsgaloId" ValueChanged="SegitoValtozott" Label="Segítő felülvizsgáló" Variant="Variant.Outlined" Clearable="true">
+                        <MudSelectItem T="int?" Value="null">-- Válassz --</MudSelectItem>
+                        @foreach (var szemely in _felulvizsgalok)
+                        {
+                            <MudSelectItem T="int?" Value="@((int?)szemely.Id)">@szemely.Nev</MudSelectItem>
+                        }
+                    </MudSelect>
+                </MudItem>
+                <MudItem xs="12" md="4"><MudTextField Value="@_adatok.SegitoBizonyitvany" Label="Segítő vizsgabizonyítvány száma" ReadOnly="true" Variant="Variant.Outlined" /></MudItem>
+                <MudItem xs="12" md="4">
+                    <MudSelect T="int?" Value="_adatok.EllenorId" ValueChanged="EllenorValtozott" Label="Ellenőr" Variant="Variant.Outlined" Clearable="true">
+                        <MudSelectItem T="int?" Value="null">-- Válassz --</MudSelectItem>
+                        @foreach (var szemely in _felulvizsgalok.Where(f => f.LehetEllenor))
+                        {
+                            <MudSelectItem T="int?" Value="@((int?)szemely.Id)">@szemely.Nev</MudSelectItem>
+                        }
+                    </MudSelect>
+                </MudItem>
+                <MudItem xs="12" md="4"><MudTextField Value="@_adatok.EllenorBizonyitvany" Label="Ellenőr vizsgabizonyítvány száma" ReadOnly="true" Variant="Variant.Outlined" /></MudItem>
+                <MudItem xs="12"><MudDivider Class="my-2" /><MudText Typo="Typo.subtitle1">Vizsgált építmény adatai</MudText></MudItem>
+                <MudItem xs="12" md="6"><MudTextField @bind-Value="_adatok.EpitmenyMegnevezes" Label="Építmény megnevezése" Variant="Variant.Outlined" /></MudItem>
+                <MudItem xs="12" md="6"><MudTextField @bind-Value="_adatok.EpitmenyPostacim" Label="Postacím" Variant="Variant.Outlined" /></MudItem>
+                <MudItem xs="12" md="6"><MudTextField @bind-Value="_adatok.JelenlegiRendeltetes" Label="Rendeltetés jellege" Variant="Variant.Outlined" /></MudItem>
+                <MudItem xs="12" md="3"><MudTextField @bind-Value="_adatok.EpitesDatuma" Label="Építés dátuma" Variant="Variant.Outlined" /></MudItem>
+                <MudItem xs="12" md="3"><MudTextField @bind-Value="_adatok.BovitesDatuma" Label="Bővítés dátuma (év)" Variant="Variant.Outlined" /></MudItem>
+                <MudItem xs="12" md="6"><MudTextField @bind-Value="_adatok.EpitmenyMagassaga" Label="Építmény magassága" Placeholder="pl. 5 méter" Variant="Variant.Outlined" /></MudItem>
+                <MudItem xs="12" md="6"><MudTextField @bind-Value="_adatok.BefoglaloMeretek" Label="Építmény befoglaló méretei" Placeholder="pl. 13 × 16 méter" Variant="Variant.Outlined" /></MudItem>
+                <MudItem xs="12" md="4"><MudTextField @bind-Value="_adatok.Epuletszerkezet" Label="Épületszerkezet" Variant="Variant.Outlined" /></MudItem>
+                <MudItem xs="12" md="4"><MudTextField @bind-Value="_adatok.TetoFajtaja" Label="Tető fajtája" Variant="Variant.Outlined" /></MudItem>
+                <MudItem xs="12" md="4"><MudTextField @bind-Value="_adatok.TetoHejalas" Label="Tetőhéjalás / fedés anyaga, szerkezete" Variant="Variant.Outlined" /></MudItem>
+                <MudItem xs="12"><MudDivider Class="my-2" /><MudText Typo="Typo.subtitle1">Általános adatlap kiegészítő adatai</MudText></MudItem>
+                <MudItem xs="12" md="6"><MudTextField @bind-Value="_adatok.VizsgalatObjektumKapcsolattarto" Label="Objektum kapcsolattartója" Variant="Variant.Outlined" /></MudItem>
+                <MudItem xs="12" md="6"><MudTextField @bind-Value="_adatok.VizsgalatObjektumTelefon" Label="Objektum telefonszáma" Variant="Variant.Outlined" /></MudItem>
+                <MudItem xs="12" md="6"><MudTextField @bind-Value="_adatok.MegrendeloKapcsolattarto" Label="Megrendelő kapcsolattartója" Variant="Variant.Outlined" /></MudItem>
+                <MudItem xs="12" md="6"><MudTextField @bind-Value="_adatok.MegrendeloCim" Label="Megrendelő címe" Variant="Variant.Outlined" /></MudItem>
+                <MudItem xs="12" md="6"><MudTextField @bind-Value="_adatok.MegrendeloTelefon" Label="Megrendelő telefonszáma" Variant="Variant.Outlined" /></MudItem>
+                <MudItem xs="12" md="6"><MudTextField @bind-Value="_adatok.MegrendeloEmail" Label="Megrendelő e-mail-címe" Variant="Variant.Outlined" /></MudItem>
+                <MudItem xs="12" md="6"><MudTextField @bind-Value="_adatok.FelelosCim" Label="Felülvizsgáló címe" Variant="Variant.Outlined" /></MudItem>
+                <MudItem xs="12" md="6"><MudTextField @bind-Value="_adatok.FelelosTelefon" Label="Felülvizsgáló telefonszáma" Variant="Variant.Outlined" /></MudItem>
+                <MudItem xs="12" md="6"><MudTextField @bind-Value="_adatok.FelelosEmail" Label="Felülvizsgáló e-mail-címe" Variant="Variant.Outlined" /></MudItem>
+                <MudItem xs="12" md="6"><MudTextField @bind-Value="_adatok.FelelosNyilvantartasiSzam" Label="Felülvizsgálói regisztrációs szám" Variant="Variant.Outlined" /></MudItem>
+                <MudItem xs="12" md="6"><MudTextField Value="@_adatok.SegitoTelefon" Label="Segítő telefonszáma" ReadOnly="true" Variant="Variant.Outlined" /></MudItem>
+                <MudItem xs="12" md="6"><MudTextField Value="@_adatok.SegitoEmail" Label="Segítő e-mail-címe" ReadOnly="true" Variant="Variant.Outlined" /></MudItem>
+                <MudItem xs="12" md="6"><MudTextField Value="@_adatok.EllenorTelefon" Label="Ellenőr telefonszáma" ReadOnly="true" Variant="Variant.Outlined" /></MudItem>
+                <MudItem xs="12" md="6"><MudTextField Value="@_adatok.EllenorEmail" Label="Ellenőr e-mail-címe" ReadOnly="true" Variant="Variant.Outlined" /></MudItem>
+                <MudItem xs="12"><MudDivider Class="my-2" /><MudText Typo="Typo.subtitle1">Villámvédelmi rendszer kivitelezője</MudText></MudItem>
+                <MudItem xs="12" md="6"><MudTextField @bind-Value="_adatok.KivitelezoNev" Label="Kivitelező neve" Variant="Variant.Outlined" /></MudItem>
+                <MudItem xs="12" md="6"><MudTextField @bind-Value="_adatok.KivitelezoKapcsolattarto" Label="Kapcsolattartó személy" Variant="Variant.Outlined" /></MudItem>
+                <MudItem xs="12" md="6"><MudTextField @bind-Value="_adatok.KivitelezoCim" Label="Kivitelező címe" Variant="Variant.Outlined" /></MudItem>
+                <MudItem xs="12" md="6"><MudTextField @bind-Value="_adatok.KivitelezoTelefon" Label="Kivitelező telefonszáma" Variant="Variant.Outlined" /></MudItem>
+                <MudItem xs="12" md="6"><MudTextField @bind-Value="_adatok.KivitelezoEmail" Label="Kivitelező e-mail-címe" Variant="Variant.Outlined" /></MudItem>
+            </MudGrid>
+        </MudTabPanel>
+
+        <MudTabPanel Text="2. Alapadatok és dokumentációk" Icon="@Icons.Material.Filled.FolderOpen">
+            <MudGrid>
+                <MudItem xs="12">
+                    <MudCheckBox T="bool" Value="_adatok.RobbanasveszelyesTerulet" ValueChanged="@((bool rb) => _adatok.RobbanasveszelyBeallitasa(rb))" Label="A terület robbanásveszélyes (RB-s)" Color="Color.Warning" />
+                </MudItem>
+                <MudItem xs="12" md="6"><MudTextField @bind-Value="_adatok.TuzvedelmiEloiras" Label="Hatályos tűzvédelmi előírás" Variant="Variant.Outlined" /></MudItem>
+                <MudItem xs="12" md="6"><MudTextField @bind-Value="_adatok.LetesitesEve" Label="A rendszer létesítésének éve" Variant="Variant.Outlined" /></MudItem>
+                <MudItem xs="12" md="6"><MudTextField @bind-Value="_adatok.KiviteliTervAdatai" Label="Villámvédelmi kiviteli terv adatai" Variant="Variant.Outlined" /></MudItem>
+                <MudItem xs="12" md="6"><MudTextField @bind-Value="_adatok.KiviteliTervEloiras" Label="Létesítési előírás a kiviteli terv szerint" Variant="Variant.Outlined" /></MudItem>
+                <MudItem xs="12" md="6"><MudTextField @bind-Value="_adatok.ElozoJegyzokonyvAdatai" Label="Utolsó felülvizsgálati jegyzőkönyv adatai" Variant="Variant.Outlined" /></MudItem>
+                <MudItem xs="12" md="6"><MudTextField @bind-Value="_adatok.ElozoJegyzokonyvEloiras" Label="Az utolsó jegyzőkönyv szerinti előírás" Variant="Variant.Outlined" /></MudItem>
+                <MudItem xs="12" md="6"><MudCheckBox @bind-Value="_adatok.RendeltetesValtozasTortent" Label="Rendeltetésváltozás történt" Color="Color.Primary" /></MudItem>
+                <MudItem xs="12"><MudTextField @bind-Value="_adatok.FelulvizsgalatiEloiras" Label="A felülvizsgálat alapja / felülvizsgálati előírás" Variant="Variant.Outlined" /></MudItem>
+                <MudItem xs="12"><MudDivider Class="my-2" /><MudText Typo="Typo.subtitle2">Tervező adatai</MudText></MudItem>
+                <MudItem xs="12" md="6"><MudTextField T="string" Value="_adatok.TervezoNev" ValueChanged="TervezoNevValtozott" Label="Tervező neve" Variant="Variant.Outlined" /></MudItem>
+                <MudItem xs="12" md="6"><MudTextField @bind-Value="_adatok.TervezoJogosultsagiSzam" Label="Tervezői jogosultsági szám" Variant="Variant.Outlined" /></MudItem>
+                <MudItem xs="12" md="4"><MudTextField @bind-Value="_adatok.TervezoCim" Label="Tervező címe" Variant="Variant.Outlined" /></MudItem>
+                <MudItem xs="12" md="4"><MudTextField @bind-Value="_adatok.TervezoTelefon" Label="Tervező telefonszáma" Variant="Variant.Outlined" /></MudItem>
+                <MudItem xs="12" md="4"><MudTextField @bind-Value="_adatok.TervezoEmail" Label="Tervező e-mail-címe" Variant="Variant.Outlined" /></MudItem>
+                <MudItem xs="12"><MudDivider Class="my-2" /><MudText Typo="Typo.subtitle2">Villámvédelmi fokozat és potenciálkiegyenlítés</MudText></MudItem>
+                <MudItem xs="12" md="6">
+                    <MudSelect T="string" Value="_adatok.LpsOsztaly" ValueChanged="LpsOsztalyValtozott" Label="Villámvédelmi fokozat (LPS)" Variant="Variant.Outlined" Clearable="true">
+                        <MudSelectItem Value="@("I")">LPS I</MudSelectItem>
+                        <MudSelectItem Value="@("II")">LPS II</MudSelectItem>
+                        <MudSelectItem Value="@("III")">LPS III</MudSelectItem>
+                        <MudSelectItem Value="@("IV")">LPS IV</MudSelectItem>
+                    </MudSelect>
+                </MudItem>
+                <MudItem xs="12" md="6">
+                    <MudSelect T="string" @bind-Value="_adatok.LpsJobbMint" Label="LPS I-nél jobb védelem" Variant="Variant.Outlined" Clearable="true">
+                        <MudSelectItem T="string" Value="@VillamNormaAdatok.LpsJobbFemFelfogo">@VillamNormaAdatok.LpsJobbFemFelfogo</MudSelectItem>
+                        <MudSelectItem T="string" Value="@VillamNormaAdatok.LpsJobbAtfogoFem">@VillamNormaAdatok.LpsJobbAtfogoFem</MudSelectItem>
+                    </MudSelect>
+                </MudItem>
+                <MudItem xs="12" md="6">
+                    <MudSelect T="string" @bind-Value="_adatok.LplOsztaly" Label="Villámvédelmi potenciálkiegyenlítés (LPL)" Variant="Variant.Outlined" Clearable="true">
+                        <MudSelectItem Value="@("I")">LPL I</MudSelectItem>
+                        <MudSelectItem Value="@("II")">LPL II</MudSelectItem>
+                        <MudSelectItem Value="@("III")">LPL III</MudSelectItem>
+                        <MudSelectItem Value="@("IV")">LPL IV</MudSelectItem>
+                    </MudSelect>
+                </MudItem>
+                <MudItem xs="12" md="6">
+                    <MudSelect T="string" @bind-Value="_adatok.LplJobbMint" Label="LPL I-nél jobb" Variant="Variant.Outlined" Clearable="true">
+                        @foreach (var lehetoseg in VillamNormaAdatok.LplJobbLehetosegek)
+                        {
+                            <MudSelectItem T="string" Value="@lehetoseg">@lehetoseg</MudSelectItem>
+                        }
+                    </MudSelect>
+                </MudItem>
+                <MudItem xs="12"><MudDivider Class="my-2" /><MudText Typo="Typo.subtitle2">Rendelkezésre bocsátott dokumentációk</MudText></MudItem>
+                @foreach (var dokumentum in _adatok.Dokumentaciok)
+                {
+                    <MudItem xs="12" md="6">
+                        <MudPaper Outlined="true" Class="pa-3">
+                            <MudText Typo="Typo.body2">@dokumentum.Megnevezes</MudText>
+                            <MudCheckBox T="bool" Value="dokumentum.RendelkezesreAll" ValueChanged="@((bool van) => RendelkezesreAllValtozott(dokumentum, van))" Label="@(dokumentum.Megnevezes == VillamNormaAdatok.TmmkTartalomDokumentum ? "Igen" : "Rendelkezésre áll")" Color="Color.Primary" Dense="true" />
+                            @if (dokumentum.Megnevezes != VillamNormaAdatok.TmmkTartalomDokumentum)
+                            {
+                                <MudDatePicker Date="dokumentum.Datum" DateChanged="@((DateTime? datum) => DokumentumDatumValtozott(dokumentum, datum))" Label="Kiállítás / utolsó felülvizsgálat dátuma" DateFormat="yyyy.MM.dd" Variant="Variant.Outlined" Margin="Margin.Dense" Editable="true" />
+                                <MudTextField T="string" Value="dokumentum.Keszitette" ValueChanged="@((string nev) => DokumentumKeszitoValtozott(dokumentum, nev))" Label="Készítette" Variant="Variant.Outlined" Margin="Margin.Dense" />
+                                <MudTextField @bind-Value="dokumentum.Azonosito" Label="Sorszám / rajzszám / megjegyzés" Variant="Variant.Outlined" Margin="Margin.Dense" />
+                            }
+                        </MudPaper>
+                    </MudItem>
+                }
+            </MudGrid>
+        </MudTabPanel>
+
+        <MudTabPanel Text="Szabványok és jogszabályok" Icon="@Icons.Material.Filled.Gavel">
+            @if (!_adatok.Szabvanyok.Any())
+            {
+                <MudAlert Severity="Severity.Info" Dense="true">Ehhez a méréstípushoz nincs szabvány vagy jogszabály hozzárendelve. A hozzárendelések az Admin / Méréstípus-követelmények lapon állíthatók be.</MudAlert>
+            }
+            @foreach (var tipusCsoport in new[] { (IsSzabvany: true, Cim: "Szabványok"), (IsSzabvany: false, Cim: "Jogszabályok") })
+            {
+                var tetelek = _adatok.Szabvanyok.Where(x => x.IsSzabvany == tipusCsoport.IsSzabvany).ToList();
+                @if (tetelek.Any())
+                {
+                    <MudText Typo="Typo.subtitle2" Class="mb-1 mt-2">@tipusCsoport.Cim</MudText>
+                    <MudStack Spacing="0" Class="mb-3">
+                        @foreach (var szabvany in tetelek)
+                        {
+                            <MudCheckBox T="bool" @bind-Value="szabvany.Kivalasztva" Color="Color.Primary" Dense="true">
+                                <span style="font-size:0.8rem;line-height:1.3;"><strong>@szabvany.Jel</strong> – @szabvany.Cim</span>
+                            </MudCheckBox>
+                        }
+                    </MudStack>
+                }
+            }
+        </MudTabPanel>
+
+        <MudTabPanel Text="5.1. Felfogórendszer" Icon="@Icons.Material.Filled.Roofing">
+            <MudGrid>
+                <MudItem xs="12" md="4">
+                    <MudSelect T="string" @bind-Value="_adatok.Felfogo.Halomeret" Label="Hálóméret" Variant="Variant.Outlined" Clearable="true">
+                        @foreach (var meret in VillamNormaFelfogo.Halomeretek)
+                        {
+                            <MudSelectItem T="string" Value="@meret">@meret</MudSelectItem>
+                        }
+                        <MudSelectItem T="string" Value="@VillamNormaFelfogo.Egyeb">@VillamNormaFelfogo.Egyeb</MudSelectItem>
+                    </MudSelect>
+                </MudItem>
+                <MudItem xs="12" md="4">
+                    <MudSelect T="string" @bind-Value="_adatok.Felfogo.GombSugar" Label="Gördülőgömb-sugár" Variant="Variant.Outlined" Clearable="true">
+                        @foreach (var sugar in VillamNormaFelfogo.GombSugarak)
+                        {
+                            <MudSelectItem T="string" Value="@sugar">@sugar</MudSelectItem>
+                        }
+                    </MudSelect>
+                </MudItem>
+                <MudItem xs="12" md="4">
+                    <MudSelect T="string" @bind-Value="_adatok.Felfogo.Anyag" Label="Anyaga" Variant="Variant.Outlined" Clearable="true">
+                        @foreach (var anyag in VillamNormaFelfogo.Anyagok)
+                        {
+                            <MudSelectItem T="string" Value="@anyag">@anyag</MudSelectItem>
+                        }
+                        <MudSelectItem T="string" Value="@VillamNormaFelfogo.Egyeb">@VillamNormaFelfogo.Egyeb</MudSelectItem>
+                    </MudSelect>
+                </MudItem>
+                @if (_adatok.Felfogo.Halomeret == VillamNormaFelfogo.Egyeb)
+                {
+                    <MudItem xs="12" md="6"><MudTextField @bind-Value="_adatok.Felfogo.HalomeretEgyeb" Label="Egyéb hálóméret" Variant="Variant.Outlined" /></MudItem>
+                }
+                @if (_adatok.Felfogo.Anyag == VillamNormaFelfogo.Egyeb)
+                {
+                    <MudItem xs="12" md="6"><MudTextField @bind-Value="_adatok.Felfogo.AnyagEgyeb" Label="Egyéb anyag" Variant="Variant.Outlined" /></MudItem>
+                }
+                <MudItem xs="12" md="4"><MudTextField @bind-Value="_adatok.Felfogo.RajzMegnevezes" Label="Rajz megnevezése" Variant="Variant.Outlined" /></MudItem>
+                <MudItem xs="12" md="4"><MudTextField @bind-Value="_adatok.Felfogo.Megnevezes" Label="Felfogórendszer (megnevezés)" Variant="Variant.Outlined" /></MudItem>
+                <MudItem xs="12" md="4"><MudTextField @bind-Value="_adatok.Felfogo.Vedoszog" Label="Védőszög értéke (referenciaszint feletti magasság)" Variant="Variant.Outlined" /></MudItem>
+            </MudGrid>
+
+            @{
+                var rudak = _adatok.Felfogo.Rudak ?? [];
+            }
+            @for (var i = 0; i < rudak.Count; i++)
+            {
+                var rud = rudak[i];
+                var rudSorszam = i + 1;
+                <div @key="rud">
+                    <div class="d-flex align-center mt-4 mb-2">
+                        <MudText Typo="Typo.subtitle2">@(rudSorszam). felfogórúd</MudText>
+                        <MudSpacer />
+                        <MudButton Size="Size.Small" StartIcon="@Icons.Material.Filled.ContentCopy" OnClick="() => RudMasolasa(rud)">Másol</MudButton>
+                        <MudButton Size="Size.Small" Color="Color.Error" StartIcon="@Icons.Material.Filled.Delete" OnClick="() => rudak.Remove(rud)">Töröl</MudButton>
+                    </div>
+                    <MudGrid>
+                        <MudItem xs="12" md="5"><MudTextField @bind-Value="rud.Helye" Label="Helye" Variant="Variant.Outlined" /></MudItem>
+                        <MudItem xs="12" md="3"><MudTextField @bind-Value="rud.Atmero" Label="Átmérője (mm)" Variant="Variant.Outlined" /></MudItem>
+                        <MudItem xs="12" md="4">
+                            @IgenNemValaszto("Szélterhelésnek megfelelő rögzítés", rud.RogzitesMegfelelo, v => rud.RogzitesMegfelelo = v)
+                        </MudItem>
+                    </MudGrid>
+                </div>
+            }
+            <MudButton Class="mt-3" Variant="Variant.Outlined" Color="Color.Primary" StartIcon="@Icons.Material.Filled.Add" OnClick="() => rudak.Add(new())">Felfogórúd hozzáadása</MudButton>
+
+            @{
+                var tetok = _adatok.Felfogo.Tetofelepitmenyek ?? [];
+            }
+            @for (var i = 0; i < tetok.Count; i++)
+            {
+                var teto = tetok[i];
+                var tetoSorszam = i + 1;
+                <div @key="teto">
+                    <div class="d-flex align-center mt-4 mb-2">
+                        <MudText Typo="Typo.subtitle2">@(tetoSorszam). védendő tetőfelépítmény</MudText>
+                        <MudSpacer />
+                        <MudButton Size="Size.Small" StartIcon="@Icons.Material.Filled.ContentCopy" OnClick="() => TetoMasolasa(teto)">Másol</MudButton>
+                        <MudButton Size="Size.Small" Color="Color.Error" StartIcon="@Icons.Material.Filled.Delete" OnClick="() => tetok.Remove(teto)">Töröl</MudButton>
+                    </div>
+                    <MudGrid>
+                        <MudItem xs="12" md="4"><MudTextField @bind-Value="teto.Meretek" Label="Méretek" Variant="Variant.Outlined" /></MudItem>
+                        <MudItem xs="12" md="3">
+                            @IgenNemValaszto("Védett térben van", teto.VedettTerben, v => teto.VedettTerben = v)
+                        </MudItem>
+                        <MudItem xs="12" md="5"><MudTextField @bind-Value="teto.Megjegyzes" Label="Megjegyzés" Variant="Variant.Outlined" /></MudItem>
+                    </MudGrid>
+                </div>
+            }
+            <MudButton Class="mt-3" Variant="Variant.Outlined" Color="Color.Primary" StartIcon="@Icons.Material.Filled.Add" OnClick="() => tetok.Add(new())">Tetőfelépítmény hozzáadása</MudButton>
+
+            <MudText Typo="Typo.subtitle2" Class="mt-4 mb-2">Felfogóvezető, összekötő vezető</MudText>
+            <MudGrid>
+                <MudItem xs="12" md="6">
+                    <MudSelect T="string" @bind-Value="_adatok.Felfogo.Huzal" Label="Huzal Rd mérete" Variant="Variant.Outlined" Clearable="true">
+                        @foreach (var meret in VillamNormaFelfogo.HuzalMeretek)
+                        {
+                            <MudSelectItem T="string" Value="@meret">@meret</MudSelectItem>
+                        }
+                        <MudSelectItem T="string" Value="@VillamNormaFelfogo.Egyeb">@VillamNormaFelfogo.Egyeb</MudSelectItem>
+                    </MudSelect>
+                </MudItem>
+                <MudItem xs="12" md="6">
+                    <MudSelect T="string" @bind-Value="_adatok.Felfogo.Sodrony" Label="Sodrony mérete" Variant="Variant.Outlined" Clearable="true">
+                        @foreach (var meret in VillamNormaFelfogo.SodronyMeretek)
+                        {
+                            <MudSelectItem T="string" Value="@meret">@meret</MudSelectItem>
+                        }
+                        <MudSelectItem T="string" Value="@VillamNormaFelfogo.Egyeb">@VillamNormaFelfogo.Egyeb</MudSelectItem>
+                    </MudSelect>
+                </MudItem>
+                @if (_adatok.Felfogo.Huzal == VillamNormaFelfogo.Egyeb)
+                {
+                    <MudItem xs="12" md="6"><MudTextField @bind-Value="_adatok.Felfogo.HuzalEgyeb" Label="Egyéb huzalméret" Variant="Variant.Outlined" /></MudItem>
+                }
+                @if (_adatok.Felfogo.Sodrony == VillamNormaFelfogo.Egyeb)
+                {
+                    <MudItem xs="12" md="6"><MudTextField @bind-Value="_adatok.Felfogo.SodronyEgyeb" Label="Egyéb sodronyméret" Variant="Variant.Outlined" /></MudItem>
+                }
+                <MudItem xs="12" md="6">
+                    @IgenNemValaszto("Szélterhelésnek megfelelő rögzítés (pl. betontalp)", _adatok.Felfogo.VezetoRogzitesMegfelelo, v => _adatok.Felfogo.VezetoRogzitesMegfelelo = v)
+                </MudItem>
+                <MudItem xs="12" md="6">
+                    @IgenNemValaszto("Összekötő elemek megfelelnek (MSZ EN 50164-1 / 62561-1)", _adatok.Felfogo.OsszekotoElemekMegfelelnek, v => _adatok.Felfogo.OsszekotoElemekMegfelelnek = v)
+                </MudItem>
+                <MudItem xs="12"><MudTextField @bind-Value="_adatok.Felfogo.SzuksegesIntezkedes" Label="Szükséges intézkedés" Lines="2" AutoGrow="true" Variant="Variant.Outlined" /></MudItem>
+                <MudItem xs="12"><MudTextField @bind-Value="_adatok.Felfogo.Egyebek" Label="Egyebek" Lines="2" AutoGrow="true" Variant="Variant.Outlined" /></MudItem>
+            </MudGrid>
+        </MudTabPanel>
+
+        <MudTabPanel Text="5.2. Levezetőrendszer" Icon="@Icons.Material.Filled.SouthEast">
+            <MudGrid>
+                <MudItem xs="12" md="6">@Valaszto("Anyaga", _adatok.Levezeto.Anyag, v => _adatok.Levezeto.Anyag = v, VillamNormaLevezeto.Anyagok)</MudItem>
+                <MudItem xs="12" md="6">@Valaszto("Huzal Rd mérete", _adatok.Levezeto.Huzal, v => _adatok.Levezeto.Huzal = v, VillamNormaLevezeto.HuzalMeretek)</MudItem>
+                <MudItem xs="12" md="6">@Valaszto("Szalag mérete", _adatok.Levezeto.Szalag, v => _adatok.Levezeto.Szalag = v, VillamNormaLevezeto.SzalagMeretek)</MudItem>
+                <MudItem xs="12" md="6">@Valaszto("Sodrony mérete", _adatok.Levezeto.Sodrony, v => _adatok.Levezeto.Sodrony = v, VillamNormaLevezeto.SodronyMeretek)</MudItem>
+                @if (_adatok.Levezeto.Anyag == VillamNormaFelfogo.Egyeb)
+                {
+                    <MudItem xs="12" md="6"><MudTextField @bind-Value="_adatok.Levezeto.AnyagEgyeb" Label="Egyéb anyag" Variant="Variant.Outlined" /></MudItem>
+                }
+                @if (_adatok.Levezeto.Huzal == VillamNormaFelfogo.Egyeb)
+                {
+                    <MudItem xs="12" md="6"><MudTextField @bind-Value="_adatok.Levezeto.HuzalEgyeb" Label="Egyéb huzalméret" Variant="Variant.Outlined" /></MudItem>
+                }
+                @if (_adatok.Levezeto.Szalag == VillamNormaFelfogo.Egyeb)
+                {
+                    <MudItem xs="12" md="6"><MudTextField @bind-Value="_adatok.Levezeto.SzalagEgyeb" Label="Egyéb szalagméret" Variant="Variant.Outlined" /></MudItem>
+                }
+                @if (_adatok.Levezeto.Sodrony == VillamNormaFelfogo.Egyeb)
+                {
+                    <MudItem xs="12" md="6"><MudTextField @bind-Value="_adatok.Levezeto.SodronyEgyeb" Label="Egyéb sodronyméret" Variant="Variant.Outlined" /></MudItem>
+                }
+                <MudItem xs="12"><MudTextField @bind-Value="_adatok.Levezeto.Megnevezes" Label="Levezető elrendezés (megnevezés)" Variant="Variant.Outlined" /></MudItem>
+                <MudItem xs="12" md="4"><MudTextField @bind-Value="_adatok.Levezeto.LevezetokSzama" Label="Levezetők száma (db)" Variant="Variant.Outlined" Immediate="true" /></MudItem>
+                <MudItem xs="12" md="4"><MudTextField @bind-Value="_adatok.Levezeto.Kerulet" Label="Építmény kerülete (m)" Variant="Variant.Outlined" Immediate="true" /></MudItem>
+                <MudItem xs="12" md="4">
+                    <MudTextField @bind-Value="_adatok.Levezeto.AtlagosTavolsag" Label="Átlagos levezető távolság (m)" Placeholder="@_adatok.Levezeto.AtlagosTavolsagErtek()" Variant="Variant.Outlined" />
+                    <MudText Typo="Typo.caption" Color="Color.Info">Üresen hagyva: kerület / levezetők száma = @(_adatok.Levezeto.AtlagosTavolsagErtek())</MudText>
+                </MudItem>
+                <MudItem xs="12" md="6">@IgenNemValaszto("Az átlagos távolság megfelel az LPS osztálynak", _adatok.Levezeto.TavolsagMegfelel, v => _adatok.Levezeto.TavolsagMegfelel = v)</MudItem>
+                <MudItem xs="12" md="6">@IgenNemValaszto("Összekötő elemek megfelelnek (MSZ EN 50164-1 / 62561-1)", _adatok.Levezeto.OsszekotoElemekMegfelelnek, v => _adatok.Levezeto.OsszekotoElemekMegfelelnek = v)</MudItem>
+                <MudItem xs="12"><MudTextField @bind-Value="_adatok.Levezeto.Megjegyzes" Label="Megjegyzés" Lines="2" AutoGrow="true" Variant="Variant.Outlined" /></MudItem>
+                <MudItem xs="12" md="4"><MudTextField @bind-Value="_adatok.Levezeto.VizsgaloOsszekotokSzama" Label="Vizsgáló összekötők száma (db)" Variant="Variant.Outlined" /></MudItem>
+                <MudItem xs="12" md="4">@IgenNemValaszto("Sorszámozottak és beazonosíthatók", _adatok.Levezeto.Sorszamozott, v => _adatok.Levezeto.Sorszamozott = v)</MudItem>
+                <MudItem xs="12" md="4">@IgenNemValaszto("Földelő összekötő rúd korrózióvédett (30-30 cm)", _adatok.Levezeto.KorrozioVedett, v => _adatok.Levezeto.KorrozioVedett = v)</MudItem>
+                <MudItem xs="12">@JeloloLista("Földelő összekötő rúd korrózióvédelme", _adatok.Levezeto.KorrozioVedelem, VillamNormaLevezeto.KorrozioVedelmek)</MudItem>
+                <MudItem xs="12"><MudTextField @bind-Value="_adatok.Levezeto.KorrozioEgyeb" Label="Egyéb korrózióvédelem" Variant="Variant.Outlined" /></MudItem>
+            </MudGrid>
+        </MudTabPanel>
+
+        <MudTabPanel Text="5.3. Földelőrendszer" Icon="@Icons.Material.Filled.Terrain">
+            <MudGrid>
+                <MudItem xs="12" md="6">@Valaszto("Anyaga", _adatok.Foldelo.Anyag, v => _adatok.Foldelo.Anyag = v, VillamNormaFoldelo.Anyagok)</MudItem>
+                <MudItem xs="12" md="6">@Valaszto("Huzal Rd mérete", _adatok.Foldelo.Huzal, v => _adatok.Foldelo.Huzal = v, VillamNormaFoldelo.HuzalMeretek)</MudItem>
+                <MudItem xs="12" md="6">@Valaszto("Szalag mérete", _adatok.Foldelo.Szalag, v => _adatok.Foldelo.Szalag = v, VillamNormaFoldelo.SzalagMeretek)</MudItem>
+                <MudItem xs="12" md="6">@Valaszto("Sodrony mérete", _adatok.Foldelo.Sodrony, v => _adatok.Foldelo.Sodrony = v, VillamNormaFoldelo.SodronyMeretek)</MudItem>
+                @if (_adatok.Foldelo.Anyag == VillamNormaFelfogo.Egyeb)
+                {
+                    <MudItem xs="12" md="6"><MudTextField @bind-Value="_adatok.Foldelo.AnyagEgyeb" Label="Egyéb anyag" Variant="Variant.Outlined" /></MudItem>
+                }
+                @if (_adatok.Foldelo.Huzal == VillamNormaFelfogo.Egyeb)
+                {
+                    <MudItem xs="12" md="6"><MudTextField @bind-Value="_adatok.Foldelo.HuzalEgyeb" Label="Egyéb huzalméret" Variant="Variant.Outlined" /></MudItem>
+                }
+                @if (_adatok.Foldelo.Szalag == VillamNormaFelfogo.Egyeb)
+                {
+                    <MudItem xs="12" md="6"><MudTextField @bind-Value="_adatok.Foldelo.SzalagEgyeb" Label="Egyéb szalagméret" Variant="Variant.Outlined" /></MudItem>
+                }
+                @if (_adatok.Foldelo.Sodrony == VillamNormaFelfogo.Egyeb)
+                {
+                    <MudItem xs="12" md="6"><MudTextField @bind-Value="_adatok.Foldelo.SodronyEgyeb" Label="Egyéb sodronyméret" Variant="Variant.Outlined" /></MudItem>
+                }
+                <MudItem xs="12"><MudTextField @bind-Value="_adatok.Foldelo.VezetoEgyeb" Label="Földelővezető – egyéb" Variant="Variant.Outlined" /></MudItem>
+                <MudItem xs="12" md="4">
+                    <MudText Typo="Typo.subtitle2">„A” típusú kialakítás</MudText>
+                    <MudCheckBox T="bool" Color="Color.Primary" Dense="true" Label="„A” típus (függőleges)"
+                                 Value="_adatok.Foldelo.ATipus.Contains(VillamNormaFoldelo.ATipusFuggoleges)"
+                                 ValueChanged="@((bool v) => _adatok.Foldelo.ATipus = v ? [VillamNormaFoldelo.ATipusFuggoleges] : [])" />
+                </MudItem>
+                <MudItem xs="12" md="8">@JeloloLista("„B” típusú (vízszintes) kialakítás", _adatok.Foldelo.BTipus, VillamNormaFoldelo.BTipusok)</MudItem>
+                <MudItem xs="12" md="6">@IgenNemValaszto("Betonalap-földelésről készült részleges felülvizsgálat", _adatok.Foldelo.ReszlegesFelulvizsgalatKeszult, v => _adatok.Foldelo.ReszlegesFelulvizsgalatKeszult = v)</MudItem>
+                <MudItem xs="12" md="6">@JeloloLista("„A” típusú földelőszonda rúdjának átmérője", _adatok.Foldelo.SzondaAtmero, VillamNormaFoldelo.SzondaAtmerok)</MudItem>
+                <MudItem xs="12"><MudTextField @bind-Value="_adatok.Foldelo.SzondaAtmeroEgyeb" Label="Egyéb szondaátmérő" Variant="Variant.Outlined" /></MudItem>
+                <MudItem xs="12">@JeloloLista("Egyéb célú földelés", _adatok.Foldelo.EgyebCel, VillamNormaFoldelo.EgyebCelok)</MudItem>
+                <MudItem xs="12"><MudTextField @bind-Value="_adatok.Foldelo.EgyebCelLeiras" Label="Egyéb célú földelés – egyéb" Variant="Variant.Outlined" /></MudItem>
+                <MudItem xs="12" md="6">@IgenNemValaszto("A földelések össze vannak kötve", _adatok.Foldelo.FoldelesekOsszekotve, v => _adatok.Foldelo.FoldelesekOsszekotve = v)</MudItem>
+                <MudItem xs="12" md="6">@JeloloLista("Összekötés módja", _adatok.Foldelo.OsszekotesModja, VillamNormaFoldelo.OsszekotesModok)</MudItem>
+                <MudItem xs="12" md="6">@IgenNemValaszto("Föld alatti kötések korrózióvédettek", _adatok.Foldelo.KotesekKorrozioVedettek, v => _adatok.Foldelo.KotesekKorrozioVedettek = v)</MudItem>
+                <MudItem xs="12" md="6">@IgenNemValaszto("Összekötő elemek megfelelnek (MSZ EN 50164-1 / 62561-1)", _adatok.Foldelo.OsszekotoElemekMegfelelnek, v => _adatok.Foldelo.OsszekotoElemekMegfelelnek = v)</MudItem>
+                <MudItem xs="12"><MudDivider Class="my-2" /><MudText Typo="Typo.subtitle2">5.4. „s” biztonsági távolság</MudText></MudItem>
+                <MudItem xs="12" md="6"><MudTextField @bind-Value="_adatok.Foldelo.VeszelyMegnevezes" Label="Veszélyeztetési hely megnevezése" Variant="Variant.Outlined" /></MudItem>
+                <MudItem xs="12" md="6"><MudTextField @bind-Value="_adatok.Foldelo.VeszelyHely" Label="Hely" Variant="Variant.Outlined" /></MudItem>
+                <MudItem xs="12" md="4"><MudTextField @bind-Value="_adatok.Foldelo.SzamitottTavolsag" Label="Számított biztonsági távolság (cm)" Variant="Variant.Outlined" /></MudItem>
+                <MudItem xs="12" md="4"><MudTextField @bind-Value="_adatok.Foldelo.TenylegesTavolsag" Label="Tényleges távolság (cm)" Variant="Variant.Outlined" /></MudItem>
+                <MudItem xs="12" md="4">@IgenNemValaszto("„s” távolság betartva", _adatok.Foldelo.TavolsagBetartva, v => _adatok.Foldelo.TavolsagBetartva = v)</MudItem>
+                <MudItem xs="12"><MudTextField @bind-Value="_adatok.Foldelo.TavolsagMegjegyzes" Label="Megjegyzés a távolsághoz" Variant="Variant.Outlined" /></MudItem>
+                <MudItem xs="12"><MudTextField @bind-Value="_adatok.Foldelo.SzuksegesIntezkedes" Label="Szükséges intézkedés" Lines="2" AutoGrow="true" Variant="Variant.Outlined" /></MudItem>
+                <MudItem xs="12"><MudTextField @bind-Value="_adatok.Foldelo.Egyeb" Label="Egyéb" Lines="2" AutoGrow="true" Variant="Variant.Outlined" /></MudItem>
+            </MudGrid>
+        </MudTabPanel>
+
+        <MudTabPanel Text="5.5. Fémes vezetékek" Icon="@Icons.Material.Filled.Plumbing">
+            <MudGrid AlignItems="AlignItems.Center">
+                <MudItem xs="6" md="2"><MudCheckBox @bind-Value="_adatok.Becsatlakozo.VizVan" Label="Vízvezeték van" Color="Color.Primary" /></MudItem>
+                <MudItem xs="6" md="2"><MudCheckBox @bind-Value="_adatok.Becsatlakozo.VizBekotve" Label="Bekötve" Color="Color.Primary" /></MudItem>
+                <MudItem xs="12" md="8"><MudTextField @bind-Value="_adatok.Becsatlakozo.VizSinHely" Label="Fő/kiegészítő pot. kiegyenlítő sín helye (víz)" Variant="Variant.Outlined" /></MudItem>
+                <MudItem xs="6" md="2"><MudCheckBox @bind-Value="_adatok.Becsatlakozo.GazVan" Label="Gázvezeték van" Color="Color.Primary" /></MudItem>
+                <MudItem xs="6" md="2"><MudCheckBox @bind-Value="_adatok.Becsatlakozo.GazBekotve" Label="Bekötve" Color="Color.Primary" /></MudItem>
+                <MudItem xs="12" md="8"><MudTextField @bind-Value="_adatok.Becsatlakozo.GazSinHely" Label="Fő/kiegészítő pot. kiegyenlítő sín helye (gáz)" Variant="Variant.Outlined" /></MudItem>
+                <MudItem xs="12" md="3"><MudTextField @bind-Value="_adatok.Becsatlakozo.EgyebMegnevezes" Label="Egyéb vezeték megnevezése" Variant="Variant.Outlined" /></MudItem>
+                <MudItem xs="12" md="2"><MudCheckBox @bind-Value="_adatok.Becsatlakozo.EgyebBekotve" Label="Bekötve" Color="Color.Primary" /></MudItem>
+                <MudItem xs="12" md="7"><MudTextField @bind-Value="_adatok.Becsatlakozo.EgyebSinHely" Label="Fő/kiegészítő pot. kiegyenlítő sín helye (egyéb)" Variant="Variant.Outlined" /></MudItem>
+                @if (_adatok.RobbanasveszelyesTerulet)
+                {
+                    <MudItem xs="12"><MudDivider Class="my-2" /><MudText Typo="Typo.subtitle2" Color="Color.Warning">Robbanásveszélyes terület (Ex)</MudText></MudItem>
+                    <MudItem xs="12" md="6">@IgenNemValaszto("A csatlakozó vezeték potenciálkiegyenlítése Ex zónában van", _adatok.Becsatlakozo.ExZonaban, v => _adatok.Becsatlakozo.ExZonaban = v)</MudItem>
+                    <MudItem xs="12" md="6"><MudTextField @bind-Value="_adatok.Becsatlakozo.ExZonaBesorolas" Label="Ex-zóna besorolása" Variant="Variant.Outlined" /></MudItem>
+                    <MudItem xs="12" md="6">@IgenNemValaszto("Gyújtószikramentes csőbilincs", _adatok.Becsatlakozo.CsobilincsSzikramentes, v => _adatok.Becsatlakozo.CsobilincsSzikramentes = v)</MudItem>
+                    <MudItem xs="12" md="6">@IgenNemValaszto("Vezeték keresztmetszete ≥ 16 mm² Cu vagy egyenértékű", _adatok.Becsatlakozo.KeresztmetszetMegfelelo, v => _adatok.Becsatlakozo.KeresztmetszetMegfelelo = v)</MudItem>
+                    <MudItem xs="12" md="6">@IgenNemValaszto("Ex-es összecsatoló / leválasztó szikraköz", _adatok.Becsatlakozo.SzikrakozBeepitve, v => _adatok.Becsatlakozo.SzikrakozBeepitve = v)</MudItem>
+                }
+            </MudGrid>
+        </MudTabPanel>
+
+        <MudTabPanel Text="5.6. Egyenpotenciál" Icon="@Icons.Material.Filled.Hub">
+            <MudGrid>
+                <MudItem xs="12" md="6">@IgenNemValaszto("Nagy kiterjedésű fém állványzat van", _adatok.Egyenpotencial.AllvanyVan, v => _adatok.Egyenpotencial.AllvanyVan = v)</MudItem>
+                <MudItem xs="12" md="6">@IgenNemValaszto("Állványzat megfelelően csatlakoztatva", _adatok.Egyenpotencial.AllvanyCsatlakoztatva, v => _adatok.Egyenpotencial.AllvanyCsatlakoztatva = v)</MudItem>
+                <MudItem xs="12" md="6">@IgenNemValaszto("Nagy kiterjedésű fém polcok vannak", _adatok.Egyenpotencial.PolcVan, v => _adatok.Egyenpotencial.PolcVan = v)</MudItem>
+                <MudItem xs="12" md="6">@IgenNemValaszto("Polcok megfelelően csatlakoztatva", _adatok.Egyenpotencial.PolcCsatlakoztatva, v => _adatok.Egyenpotencial.PolcCsatlakoztatva = v)</MudItem>
+                <MudItem xs="12" md="6">@IgenNemValaszto("Nagy kiterjedésű kábeltálcák vannak", _adatok.Egyenpotencial.KabeltalcaVan, v => _adatok.Egyenpotencial.KabeltalcaVan = v)</MudItem>
+                <MudItem xs="12" md="6">@IgenNemValaszto("Kábeltálcák megfelelően csatlakoztatva", _adatok.Egyenpotencial.KabeltalcaCsatlakoztatva, v => _adatok.Egyenpotencial.KabeltalcaCsatlakoztatva = v)</MudItem>
+            </MudGrid>
+        </MudTabPanel>
+
+        <MudTabPanel Text="5.7. Erősáramú vezetékek" Icon="@Icons.Material.Filled.Power">
+            <MudGrid>
+                <MudItem xs="12" md="6">
+                    <MudSelect T="string" @bind-Value="_adatok.Eroaramu.HalozatTipus" Label="Hálózat típusa" Variant="Variant.Outlined" Clearable="true">
+                        @foreach (var halozat in VillamNormaEroaramu.HalozatTipusok)
+                        {
+                            <MudSelectItem T="string" Value="@halozat">@halozat</MudSelectItem>
+                        }
+                    </MudSelect>
+                </MudItem>
+                <MudItem xs="12" md="6">@IgenNemValaszto("1. típusú villámáram-levezető beépítve", _adatok.Eroaramu.Beepitve, v => _adatok.Eroaramu.Beepitve = v)</MudItem>
+                <MudItem xs="12" md="4"><MudTextField @bind-Value="_adatok.Eroaramu.Gyarto" Label="Gyártó" Variant="Variant.Outlined" /></MudItem>
+                <MudItem xs="12" md="4"><MudTextField @bind-Value="_adatok.Eroaramu.GyartmanyJeloles" Label="Gyártmány jelölés" Variant="Variant.Outlined" /></MudItem>
+                <MudItem xs="12" md="4"><MudTextField @bind-Value="_adatok.Eroaramu.BeepitesiHely" Label="Beépítési hely" Variant="Variant.Outlined" /></MudItem>
+                <MudItem xs="12" md="6">@IgenNemValaszto("Levezetőképesség (10/350 μs) megfelelő", _adatok.Eroaramu.LevezetokepessegMegfelelo, v => _adatok.Eroaramu.LevezetokepessegMegfelelo = v)</MudItem>
+                <MudItem xs="12" md="3"><MudTextField @bind-Value="_adatok.Eroaramu.VezetekHossz" Label="Csatlakozó vezeték hossza (m)" Variant="Variant.Outlined" /></MudItem>
+                <MudItem xs="12" md="3">@IgenNemValaszto("Hossz megfelelő (max. 1 m)", _adatok.Eroaramu.VezetekHosszMegfelelo, v => _adatok.Eroaramu.VezetekHosszMegfelelo = v)</MudItem>
+                <MudItem xs="12" md="4">@IgenNemValaszto("Üzemképes az állapotkijelzés alapján", _adatok.Eroaramu.Uzemkepes, v => _adatok.Eroaramu.Uzemkepes = v)</MudItem>
+                <MudItem xs="12" md="4">@IgenNemValaszto("Előtét-biztosító megfelelő", _adatok.Eroaramu.ElotetMegfelelo, v => _adatok.Eroaramu.ElotetMegfelelo = v)</MudItem>
+                <MudItem xs="12" md="4">@IgenNemValaszto("Előtét-biztosító működőképes", _adatok.Eroaramu.ElotetMukodokepes, v => _adatok.Eroaramu.ElotetMukodokepes = v)</MudItem>
+                <MudItem xs="12"><MudTextField @bind-Value="_adatok.Eroaramu.ElotetTipus" Label="Előtét-biztosító típusa / névleges árama" Variant="Variant.Outlined" /></MudItem>
+                <MudItem xs="12"><MudTextField @bind-Value="_adatok.Eroaramu.Megjegyzes" Label="Megjegyzés" Lines="2" AutoGrow="true" Variant="Variant.Outlined" /></MudItem>
+            </MudGrid>
+        </MudTabPanel>
+
+        <MudTabPanel Text="5.8. Gyengeáram" Icon="@Icons.Material.Filled.SettingsEthernet">
+            @GyengearamuUrlap("Telekommunikáció", _adatok.Telekommunikacio)
+            @GyengearamuUrlap("Mérés, vezérlés, szabályozástechnika", _adatok.Meresvezerles)
+            @GyengearamuUrlap("Koaxiális vezetékek", _adatok.Koaxialis)
+        </MudTabPanel>
+
+        <MudTabPanel Text="6. Műszaki dokumentáció" Icon="@Icons.Material.Filled.FactCheck">
+            <MudGrid>
+                <MudItem xs="12" md="6">@IgenNemValaszto("Teljes és megfelel a létesítéskori szabványoknak", _adatok.DokFelulvizsgalat.Megfelel, v => _adatok.DokFelulvizsgalat.Megfelel = v)</MudItem>
+                @if (_adatok.RobbanasveszelyesTerulet)
+                {
+                    <MudItem xs="12" md="6">@IgenNemValaszto("Teljes és megfelel az Ex-es szabványoknak, rendeleteknek", _adatok.DokFelulvizsgalat.ExMegfelel, v => _adatok.DokFelulvizsgalat.ExMegfelel = v)</MudItem>
+                }
+                <MudItem xs="12"><MudTextField @bind-Value="_adatok.DokFelulvizsgalat.Hianyossagok" Label="Hiányosság(ok)" Lines="3" AutoGrow="true" Variant="Variant.Outlined" /></MudItem>
+                <MudItem xs="12"><MudDivider Class="my-2" /><MudText Typo="Typo.subtitle2">6.1. Kockázatelemzés bemenő adatainak változása</MudText></MudItem>
+                <MudItem xs="12" md="6">@IgenNemValaszto("Megváltozott az építmény mérete/geometriája", _adatok.DokFelulvizsgalat.MeretValtozott, v => _adatok.DokFelulvizsgalat.MeretValtozott = v)</MudItem>
+                <MudItem xs="12" md="6">@IgenNemValaszto("Változott a rendeltetés / tűzveszélyességi / kockázati osztály", _adatok.DokFelulvizsgalat.RendeltetesValtozott, v => _adatok.DokFelulvizsgalat.RendeltetesValtozott = v)</MudItem>
+                <MudItem xs="12" md="6">@IgenNemValaszto("Változott a tűzterhelés / tető éghetősége", _adatok.DokFelulvizsgalat.TuzterhelesValtozott, v => _adatok.DokFelulvizsgalat.TuzterhelesValtozott = v)</MudItem>
+                <MudItem xs="12" md="6">@IgenNemValaszto("Az elhelyezkedési tényező (CD) megfelel a mostani állapotnak", _adatok.DokFelulvizsgalat.ElhelyezkedesiTenyezoMegfelel, v => _adatok.DokFelulvizsgalat.ElhelyezkedesiTenyezoMegfelel = v)</MudItem>
+                <MudItem xs="12" md="6">@IgenNemValaszto("Változott az övezetekben tartózkodók száma", _adatok.DokFelulvizsgalat.SzemelyekSzamaValtozott, v => _adatok.DokFelulvizsgalat.SzemelyekSzamaValtozott = v)</MudItem>
+                <MudItem xs="12" md="6">@IgenNemValaszto("Változott a személyek tartózkodási ideje", _adatok.DokFelulvizsgalat.IdotartamValtozott, v => _adatok.DokFelulvizsgalat.IdotartamValtozott = v)</MudItem>
+                <MudItem xs="12" md="6">@IgenNemValaszto("Változott a csatlakozóvezetékek száma / típusa", _adatok.DokFelulvizsgalat.VezetekekValtoztak, v => _adatok.DokFelulvizsgalat.VezetekekValtoztak = v)</MudItem>
+                <MudItem xs="12"><MudTextField @bind-Value="_adatok.DokFelulvizsgalat.Egyeb" Label="Egyéb" Lines="2" AutoGrow="true" Variant="Variant.Outlined" /></MudItem>
+                <MudItem xs="12"><MudText Typo="Typo.subtitle2">Védelmi intézkedések</MudText></MudItem>
+                <MudItem xs="12" md="6">@IgenNemValaszto("A kockázatelemzés szerinti intézkedések megvalósultak", _adatok.DokFelulvizsgalat.IntezkedesekMegvalosultak, v => _adatok.DokFelulvizsgalat.IntezkedesekMegvalosultak = v)</MudItem>
+                <MudItem xs="12" md="6">@IgenNemValaszto("BM rendelet szerinti minimum követelmények figyelembe véve", _adatok.DokFelulvizsgalat.MinimumKovetelmenyek, v => _adatok.DokFelulvizsgalat.MinimumKovetelmenyek = v)</MudItem>
+                <MudItem xs="12" md="6">@IgenNemValaszto("Automatikus tűzoltó / tűzjelző megfelel", _adatok.DokFelulvizsgalat.TuzjelzoMegfelel, v => _adatok.DokFelulvizsgalat.TuzjelzoMegfelel = v)</MudItem>
+                <MudItem xs="12" md="6">@IgenNemValaszto("Érintési- és lépésfeszültség elleni intézkedések megvalósultak", _adatok.DokFelulvizsgalat.ErintesiVedelemMegvalosult, v => _adatok.DokFelulvizsgalat.ErintesiVedelemMegvalosult = v)</MudItem>
+                <MudItem xs="12" md="6">@IgenNemValaszto("Koordinált túlfeszültség-védelem megfelel az LPL szintnek", _adatok.DokFelulvizsgalat.LplSzintMegfelel, v => _adatok.DokFelulvizsgalat.LplSzintMegfelel = v)</MudItem>
+            </MudGrid>
+        </MudTabPanel>
+
+        <MudTabPanel Text="7. Szemrevételezés" Icon="@Icons.Material.Filled.Visibility">
+            @EllenorzesUrlap("A külső villámvédelem megfelelő állapotban van", _adatok.Szemrevetelezes.KulsoAllapot)
+            @EllenorzesUrlap("7.1. Levezetők és rendszerelemek rögzítése rendben", _adatok.Szemrevetelezes.Rogzites)
+            @EllenorzesUrlap("7.2. Felfogórendszer kiépítése és állapota rendben", _adatok.Szemrevetelezes.Felfogo)
+            @EllenorzesUrlap("7.3. Levezetőrendszer kiépítése és állapota rendben", _adatok.Szemrevetelezes.Levezeto)
+            @EllenorzesUrlap("7.4. Minden földelő csatlakozás rendben", _adatok.Szemrevetelezes.FoldeloCsatlakozas)
+            @EllenorzesUrlap("7.4. Korrózió által veszélyeztetett részek védelme rendben", _adatok.Szemrevetelezes.Korrozio)
+            <MudTextField @bind-Value="_adatok.Szemrevetelezes.SerultElemek" Label="Korrózió által erősen sérült / cserélendő elemek (soronként egy)" Lines="3" AutoGrow="true" Variant="Variant.Outlined" Class="mb-3" />
+            @EllenorzesUrlap("A belső villámvédelem megfelelő állapotban van", _adatok.Szemrevetelezes.BelsoAllapot)
+            @EllenorzesUrlap("7.5. SPD beépítése megfelelő az energetikai hálózatban", _adatok.Szemrevetelezes.SpdEnergetikai)
+            @EllenorzesUrlap("7.5. SPD beépítése megfelelő az informatikai hálózatban", _adatok.Szemrevetelezes.SpdInformatikai)
+            <MudTextField @bind-Value="_adatok.Szemrevetelezes.SpdEgyeb1.Megnevezes" Label="7.5. Egyéb hálózat megnevezése (1)" Variant="Variant.Outlined" Class="mb-2" />
+            @EllenorzesUrlap("SPD beépítése megfelelő (egyéb 1)", _adatok.Szemrevetelezes.SpdEgyeb1)
+            <MudTextField @bind-Value="_adatok.Szemrevetelezes.SpdEgyeb2.Megnevezes" Label="7.5. Egyéb hálózat megnevezése (2)" Variant="Variant.Outlined" Class="mb-2" />
+            @EllenorzesUrlap("SPD beépítése megfelelő (egyéb 2)", _adatok.Szemrevetelezes.SpdEgyeb2)
+            @EllenorzesUrlap("7.6. Van sérült vagy meghibásodott SPD", _adatok.Szemrevetelezes.SpdSerules)
+            <MudTextField @bind-Value="_adatok.Szemrevetelezes.SerultSpdk" Label="Sérült SPD megnevezése / helye (soronként egy)" Lines="2" AutoGrow="true" Variant="Variant.Outlined" Class="mb-3" />
+            @EllenorzesUrlap("7.7. Hiányzó vagy kioldott SPD előtét-biztosító van", _adatok.Szemrevetelezes.ElotetHiba)
+            <MudTextField @bind-Value="_adatok.Szemrevetelezes.ErintettSpdk" Label="Érintett SPD megnevezése / helye (soronként egy)" Lines="2" AutoGrow="true" Variant="Variant.Outlined" Class="mb-3" />
+            @if (_adatok.RobbanasveszelyesTerulet)
+            {
+                @EllenorzesUrlap("7.8. A készülékek és tokozatok az előírt Ex-es védelmi módnak megfelelnek", _adatok.Szemrevetelezes.ExVedelem)
+                <MudTextField @bind-Value="_adatok.Szemrevetelezes.ExHianyossagok" Label="Tapasztalt Ex hiányosságok (soronként egy)" Lines="3" AutoGrow="true" Variant="Variant.Outlined" Class="mb-3" />
+            }
+            @EllenorzesUrlap("7.9. Új vagy módosított becsatlakozó vezetékek potenciálkiegyenlítése megfelelő", _adatok.Szemrevetelezes.UjVezetekekKiegyenlitese)
+            @EllenorzesUrlap("7.10. A fő földelősín kialakítása megfelelő", _adatok.Szemrevetelezes.FoFoldelosin)
+            @EllenorzesUrlap("7.11. Összekötő vezetők keresztmetszete (min. 16 mm² Cu) megfelelő", _adatok.Szemrevetelezes.SinKeresztmetszet)
+            @EllenorzesUrlap("7.12. A potenciálkiegyenlítési intézkedések megfelelőek", _adatok.Szemrevetelezes.Potencialkiegyenlites)
+            @EllenorzesUrlap("7.13. Az „s” biztonsági távolság megfelelő", _adatok.Szemrevetelezes.BiztonsagiTavolsag)
+            @EllenorzesUrlap("7.14. Változtatások, amelyek további védelmi intézkedést igényelnek (megjegyzés: javasolt intézkedések)", _adatok.Szemrevetelezes.Valtoztatasok)
+            @if (_adatok.RobbanasveszelyesTerulet)
+            {
+                @EllenorzesUrlap("7.15. Ex-es védelmi módok és beépítési szabályok figyelembe vétele", _adatok.Szemrevetelezes.ExBeepitesiSzabalyok)
+            }
+        </MudTabPanel>
+
+        <MudTabPanel Text="8. Mérések" Icon="@Icons.Material.Filled.Speed">
+            <MudText Typo="Typo.subtitle2" Class="mb-2">Mérőműszerek</MudText>
+            @for (var i = 0; i < _adatok.Muszerek.Count; i++)
+            {
+                var index = i;
+                var muszer = _adatok.Muszerek[index];
+                <MudGrid Class="mb-1" AlignItems="AlignItems.Center">
+                    <MudItem xs="12" md="5">
+                        <MudSelect T="int?" Value="muszer.EszkozId" ValueChanged="@(async (int? id) => await MuszerValtozottAsync(index, id))" Label="@($"Műszer {index + 1}")" Variant="Variant.Outlined" Clearable="true">
+                            @foreach (var eszkoz in _muszerek)
+                            {
+                                <MudSelectItem T="int?" Value="@((int?)eszkoz.Id)">@eszkoz.Nev @(string.IsNullOrEmpty(eszkoz.Tipus) ? "" : $"({eszkoz.Tipus})")</MudSelectItem>
+                            }
+                        </MudSelect>
+                    </MudItem>
+                    <MudItem xs="5" md="3"><MudTextField Value="@muszer.GyariSzam" T="string" Label="Gyári szám" ReadOnly="true" Variant="Variant.Outlined" /></MudItem>
+                    <MudItem xs="5" md="3"><MudTextField Value="@muszer.Kalibralas" T="string" Label="Utolsó kalibráció" ReadOnly="true" Variant="Variant.Outlined" /></MudItem>
+                    <MudItem xs="2" md="1"><MudIconButton Icon="@Icons.Material.Filled.DeleteOutline" Color="Color.Error" OnClick="@(() => _adatok.Muszerek.RemoveAt(index))" /></MudItem>
+                </MudGrid>
+            }
+            <MudButton Variant="Variant.Outlined" StartIcon="@Icons.Material.Filled.Add" Class="mb-4" OnClick="@(() => _adatok.Muszerek.Add(new MuszerSor()))">Műszer hozzáadása</MudButton>
+            <MudGrid>
+                <MudItem xs="12" md="6"><MudTextField @bind-Value="_adatok.FoldelesMeresIdojarasa" Label="Időjárási körülmények (pl. napos, száraz)" Variant="Variant.Outlined" /></MudItem>
+                <MudItem xs="12" md="6"><MudTextField @bind-Value="_adatok.FolytonossagMeresModszere" Label="Folytonosságmérés módszere" Variant="Variant.Outlined" /></MudItem>
+                <MudItem xs="12" md="6"><MudTextField @bind-Value="_adatok.FoldelesMeresModszere" Label="Egyedi földelési ellenállás mérése" Variant="Variant.Outlined" /></MudItem>
+                <MudItem xs="12" md="6"><MudTextField @bind-Value="_adatok.EredoFoldelesModszere" Label="Eredő földelési ellenállás mérése" Variant="Variant.Outlined" /></MudItem>
+            </MudGrid>
+            @FolytonossagUrlap("8.1. Felfogórendszer folytonossága", _adatok.Folytonossag.Felfogo)
+            @FolytonossagUrlap("8.2. Levezetőrendszer folytonossága", _adatok.Folytonossag.Levezeto)
+            @FolytonossagUrlap("8.3. Földelőrendszer folytonossága", _adatok.Folytonossag.Foldelo)
+            @FolytonossagUrlap("8.4. Potenciálkiegyenlítő vezeték folytonossága", _adatok.Folytonossag.Potencialkiegyenlito)
+
+            <MudPaper Outlined="true" Class="pa-3 mt-3">
+                <MudText Typo="Typo.subtitle2" Class="mb-2">8.5. Nagy kiterjedésű fémes szerkezetek folytonossága (Ω)</MudText>
+                <MudGrid>
+                    <MudItem xs="6" md="3"><MudTextField @bind-Value="_adatok.Folytonossag.Csovezetek" Label="Csővezeték(ek)" Variant="Variant.Outlined" Margin="Margin.Dense" /></MudItem>
+                    <MudItem xs="6" md="3"><MudTextField @bind-Value="_adatok.Folytonossag.FemAllvany" Label="Fém állvány" Variant="Variant.Outlined" Margin="Margin.Dense" /></MudItem>
+                    <MudItem xs="6" md="3"><MudTextField @bind-Value="_adatok.Folytonossag.FemPolc" Label="Fém polc" Variant="Variant.Outlined" Margin="Margin.Dense" /></MudItem>
+                    <MudItem xs="6" md="3"><MudTextField @bind-Value="_adatok.Folytonossag.Kabeltalca" Label="Kábeltálca" Variant="Variant.Outlined" Margin="Margin.Dense" /></MudItem>
+                </MudGrid>
+            </MudPaper>
+
+            <MudPaper Outlined="true" Class="pa-3 mt-3">
+                <MudText Typo="Typo.subtitle2">8.6. Földelőrendszer folytonossága bontható mérési helyek között</MudText>
+                <MudCheckBox @bind-Value="_adatok.Folytonossag.FoldeloBontasVan" Label="Van bontható kötés a rendszerben" Color="Color.Primary" />
+                @if (_adatok.Folytonossag.FoldeloBontasVan)
+                {
+                    @BontasiHelyUrlap(_adatok.Folytonossag.FoldeloPontok)
+                }
+            </MudPaper>
+
+            <MudPaper Outlined="true" Class="pa-3 mt-3">
+                <MudText Typo="Typo.subtitle2">8.7. Felfogó- és levezetőrendszer folytonossága bontható mérési helyek között</MudText>
+                <MudCheckBox @bind-Value="_adatok.Folytonossag.FelfogoBontasVan" Label="Van bontható kötés a rendszerben" Color="Color.Primary" />
+                @if (_adatok.Folytonossag.FelfogoBontasVan)
+                {
+                    @BontasiHelyUrlap(_adatok.Folytonossag.FelfogoPontok)
+                }
+            </MudPaper>
+
+            <MudPaper Outlined="true" Class="pa-3 mt-3">
+                <MudText Typo="Typo.subtitle2" Class="mb-2">8.8. Talaj adatai a mérés elvégzésekor</MudText>
+                <MudGrid>
+                    <MudItem xs="12" md="6">@JeloloLista("Talaj fajtája", _adatok.FoldelesVizsgalat.TalajFajtak, VillamNormaFoldelesVizsgalat.TalajFajtaLehetosegek)</MudItem>
+                    <MudItem xs="12" md="6">@JeloloLista("Talaj állapota", _adatok.FoldelesVizsgalat.TalajAllapotok, VillamNormaFoldelesVizsgalat.TalajAllapotLehetosegek)</MudItem>
+                </MudGrid>
+            </MudPaper>
+
+            <MudPaper Outlined="true" Class="pa-3 mt-3">
+                <MudText Typo="Typo.subtitle2">8.9. Egyedi földelők szétterjedési ellenállásának mérése (Ω)</MudText>
+                <MudCheckBox @bind-Value="_adatok.FoldelesVizsgalat.EgyediMeres" Label="Egyedi földelők mérése nyitott vizsgáló összekötő kapcsok mellett" Color="Color.Primary" Dense="true" />
+                <MudCheckBox @bind-Value="_adatok.FoldelesVizsgalat.EredoMeres" Label="Eredő földelési ellenállás mérése nem bontható mérési helyek esetén" Color="Color.Primary" Dense="true" />
+                @foreach (var csoport in VillamNormaFoldelesVizsgalat.MeresiHelyCsoportok)
+                {
+                    <div class="mb-3" style="display:grid; grid-template-columns:repeat(auto-fill, minmax(90px, 1fr)); gap:8px;">
+                        @foreach (var hely in csoport)
+                        {
+                            <MudTextField T="string" Value="@_adatok.FoldelesVizsgalat.EgyediErtekek.GetValueOrDefault(hely)" ValueChanged="@((string v) => _adatok.FoldelesVizsgalat.EgyediErtekek[hely] = v ?? string.Empty)" Label="@($"{hely}. hely")" Variant="Variant.Outlined" Margin="Margin.Dense" />
+                        }
+                    </div>
+                }
+            </MudPaper>
+
+            <MudPaper Outlined="true" Class="pa-3 mt-3">
+                <MudText Typo="Typo.subtitle2" Class="mb-2">9. Földelőrendszer eredő földelési ellenállása</MudText>
+                <MudGrid AlignItems="AlignItems.Center">
+                    <MudItem xs="12" md="8"><MudCheckBox @bind-Value="_adatok.FoldelesVizsgalat.Levalasztva" Label="Földelőrendszer leválasztva a fő földelő kapocsról" Color="Color.Primary" /></MudItem>
+                    <MudItem xs="12" md="4"><MudTextField @bind-Value="_adatok.FoldelesVizsgalat.LevalasztvaErtek" Label="Érték (Ω)" Disabled="@(!_adatok.FoldelesVizsgalat.Levalasztva)" Variant="Variant.Outlined" Margin="Margin.Dense" /></MudItem>
+                    <MudItem xs="12" md="8"><MudCheckBox @bind-Value="_adatok.FoldelesVizsgalat.NincsLevalasztva" Label="Földelőrendszer nincs leválasztva a fő földelő kapocsról" Color="Color.Primary" /></MudItem>
+                    <MudItem xs="12" md="4"><MudTextField @bind-Value="_adatok.FoldelesVizsgalat.NincsLevalasztvaErtek" Label="Érték (Ω)" Disabled="@(!_adatok.FoldelesVizsgalat.NincsLevalasztva)" Variant="Variant.Outlined" Margin="Margin.Dense" /></MudItem>
+                </MudGrid>
+            </MudPaper>
+
+            <MudPaper Outlined="true" Class="pa-3 mt-3">
+                <MudText Typo="Typo.subtitle2" Class="mb-2">10. Földelőrendszer szemrevételezése</MudText>
+                @IgenNemValaszto("A földelőszonda szemrevételezéses vizsgálata feltárással", _adatok.FoldelesVizsgalat.Feltaras, v => _adatok.FoldelesVizsgalat.Feltaras = v)
+                @if (_adatok.FoldelesVizsgalat.Feltaras == true)
+                {
+                    <MudTextField @bind-Value="_adatok.FoldelesVizsgalat.FeltarasHelye" Label="Feltárás helye" Variant="Variant.Outlined" Class="mt-2" />
+                    <MudTextField @bind-Value="_adatok.FoldelesVizsgalat.FoldeloAllapota" Label="Földelőrendszer állapota" Lines="2" AutoGrow="true" Variant="Variant.Outlined" Class="mt-2" />
+                }
+            </MudPaper>
+
+        </MudTabPanel>
+
+        <MudTabPanel Text="11. Eredmény és hiányosságok" Icon="@Icons.Material.Filled.Verified">
+            <MudText Typo="Typo.subtitle2">11.1. Villámvédelmi felülvizsgálat minősítése</MudText>
+            @foreach (var lehetoseg in VillamNormaAdatok.MinositesLehetosegek)
+            {
+                <div>
+                    <MudCheckBox T="bool" Value="@(_adatok.Minositesek!.Contains(lehetoseg))" ValueChanged="@((bool jelolt) => MinositesValtozott(lehetoseg, jelolt))" Label="@lehetoseg" Color="Color.Primary" Dense="true" />
+                </div>
+            }
+            <MudTextField @bind-Value="_adatok.MinositesZaradek" Label="Záradék / minősítés indoklása" Lines="4" AutoGrow="true" Variant="Variant.Outlined" Class="mt-3 mb-4" />
+
+            <MudText Typo="Typo.subtitle2" Class="mb-2">Feltárt hiányosságok</MudText>
+            @foreach (var lista in _adatok.Hibalistak)
+            {
+                <MudPaper Outlined="true" Class="pa-3 mb-3">
+                    <MudText Typo="Typo.subtitle2">@lista.Szakasz</MudText>
+                    @if (lista.Hibak.Count == 0)
+                    {
+                        <MudText Typo="Typo.caption" Color="Color.Secondary">Nincs felvett hiba.</MudText>
+                    }
+                    @foreach (var hiba in lista.Hibak)
+                    {
+                        <MudGrid Class="mt-2" AlignItems="AlignItems.Center">
+                            <MudItem xs="12" md="6"><MudTextField @bind-Value="hiba.Hiba" Label="Hiba, hiányosság" Lines="2" AutoGrow="true" Variant="Variant.Outlined" /></MudItem>
+                            <MudItem xs="12" md="6"><MudTextField @bind-Value="hiba.Intezkedes" Label="Szükséges intézkedés" Lines="2" AutoGrow="true" Variant="Variant.Outlined" /></MudItem>
+                            <MudItem xs="12" md="6"><MudDatePicker @bind-Date="hiba.Hatarido" Label="Hibajavítás határideje" DateFormat="yyyy.MM.dd" Variant="Variant.Outlined" /></MudItem>
+                            <MudItem xs="10" md="5"><MudTextField @bind-Value="hiba.Dokumentalas" Label="Hibajavítás dokumentálása" Variant="Variant.Outlined" /></MudItem>
+                            <MudItem xs="2" md="1"><MudIconButton Icon="@Icons.Material.Filled.DeleteOutline" Color="Color.Error" OnClick="@(() => lista.Hibak.Remove(hiba))" Title="Sor törlése" /></MudItem>
+                        </MudGrid>
+                    }
+                    <MudButton Variant="Variant.Text" StartIcon="@Icons.Material.Filled.Add" OnClick="@(() => lista.Hibak.Add(new VillamNormaHibaSor()))">Hiba hozzáadása</MudButton>
+                </MudPaper>
+            }
+        </MudTabPanel>
+
+
+        <MudTabPanel Text="12–13. Javaslatok, útmutató" Icon="@Icons.Material.Filled.Lightbulb">
+            <MudTextField @bind-Value="_adatok.Javaslatok" Label="12. Javaslatok" HelperText="Soronként egy javaslat – a PDF-ben felsorolásként jelenik meg." Lines="8" AutoGrow="true" Variant="Variant.Outlined" Class="mb-6" />
+            @JeloloLista("13. Útmutató a felülvizsgált objektum üzemeltetőjének", _adatok.Utmutato, VillamNormaAdatok.UtmutatoLehetosegek)
+        </MudTabPanel>
+
+        <MudTabPanel Text="14–15. Gyakoriság, következő vizsgálat" Icon="@Icons.Material.Filled.Event">
+            <MudGrid>
+                <MudItem xs="12">
+                    <MudCheckBox T="bool" Value="_adatok.KritikusRendszer" ValueChanged="KritikusRendszerValtozott" Label="Kritikus rendszer (érzékeny belső rendszerek, iroda- vagy közösségi helyiségek, sok ember)" Color="Color.Primary" />
+                    @if (_adatok.FelulvizsgalatiIdokozEv() is { } idokoz)
+                    {
+                        <MudText>LPS @_adatok.LpsOsztaly alapján a felülvizsgálat gyakorisága: <b>@idokoz évente</b>.</MudText>
+                    }
+                    else
+                    {
+                        <MudText Color="Color.Warning">A gyakorisághoz add meg az LPS fokozatot a „2. Alapadatok” fülön.</MudText>
+                    }
+                </MudItem>
+                <MudItem xs="12" md="6">
+                    <MudDatePicker @bind-Date="_adatok.KovetkezoFelulvizsgalat" Label="15. Következő javasolt felülvizsgálat ideje" DateFormat="yyyy.MM.dd" Variant="Variant.Outlined" Editable="true" />
+                    @if (AjanlottFelulvizsgalat.HasValue)
+                    {
+                        <MudButton Variant="Variant.Text" StartIcon="@Icons.Material.Filled.Calculate" OnClick="SzamitottDatumVisszaallitasa">Számított időpont: @AjanlottFelulvizsgalat.Value.ToString("yyyy.MM.dd")</MudButton>
+                    }
+                    else
+                    {
+                        <MudText Typo="Typo.caption" Color="Color.Secondary">A számításhoz a vizsgálat időpontja és az LPS fokozat szükséges.</MudText>
+                    }
+                </MudItem>
+            </MudGrid>
+        </MudTabPanel>
+
+        <MudTabPanel Text="16. Mellékletek, aláírás" Icon="@Icons.Material.Filled.Draw">
+            <MudAlert Severity="Severity.Info" Dense="true" Class="mb-3">
+                Mellékelt rajzok oldalszáma: <b>@_rajzOldalszam</b>, fotók száma: <b>@_adatok.FenykepPaths.Count</b> (a „Mellékletek” fülön feltöltött fájlokból). A jegyzőkönyv oldalszámát a PDF számolja.
+            </MudAlert>
+            <MudGrid>
+                <MudItem xs="12" md="6"><MudTextField @bind-Value="_adatok.MellekeltRajzokFelsorolasa" Label="Mellékelt rajzok felsorolása" Lines="4" AutoGrow="true" Variant="Variant.Outlined" /></MudItem>
+                <MudItem xs="12" md="6"><MudTextField @bind-Value="_adatok.FotoAzonositok" Label="Mellékelt fotók azonosítói" Lines="4" AutoGrow="true" Variant="Variant.Outlined" /></MudItem>
+                <MudItem xs="12" md="6"><MudTextField @bind-Value="_adatok.KeszultHelye" Label="Készült – helység" Placeholder="@VillamNormaAdatok.Helyseg(_adatok.KiallitoCim)" HelperText="Üresen a kiállító cég települése." Variant="Variant.Outlined" /></MudItem>
+                <MudItem xs="12" md="6"><MudDatePicker @bind-Date="_adatok.Kelt" Label="Készült – dátum (kiállítás dátuma)" DateFormat="yyyy.MM.dd" Variant="Variant.Outlined" Editable="true" /></MudItem>
+            </MudGrid>
+            <MudText Typo="Typo.body2" Class="mt-3">Felülvizsgáló: @_adatok.FelelosFelulvizsgalo @(string.IsNullOrWhiteSpace(_adatok.FelelosNyilvantartasiSzam) ? "" : $"(reg. sz.: {_adatok.FelelosNyilvantartasiSzam})"). A PDF-be a felülvizsgáló törzsadatainál feltöltött aláírás és a kiállító cég bélyegzője kerül.</MudText>
+        </MudTabPanel>
+
+        <MudTabPanel Text="17. Átadás-átvétel" Icon="@Icons.Material.Filled.Handshake">
+            <MudGrid>
+                <MudItem xs="12"><MudText>Üzemeltető cég neve: <b>@(string.IsNullOrWhiteSpace(_adatok.Megrendelo) ? _adatok.VizsgalatTargya : _adatok.Megrendelo)</b></MudText></MudItem>
+                <MudItem xs="12" md="6"><MudTextField @bind-Value="_adatok.AtvevoNeve" Label="Átvevő neve" Variant="Variant.Outlined" /></MudItem>
+                <MudItem xs="12" md="6"><MudTextField @bind-Value="_adatok.AtvevoBeosztasa" Label="Beosztása" Variant="Variant.Outlined" /></MudItem>
+                <MudItem xs="12" md="6"><MudTextField @bind-Value="_adatok.AtadasHelye" Label="Átadás helysége" Placeholder="@VillamNormaAdatok.Helyseg(_adatok.MegrendeloCim)" HelperText="Üresen a megrendelő települése." Variant="Variant.Outlined" /></MudItem>
+                <MudItem xs="12" md="6"><MudDatePicker @bind-Date="_adatok.AtadasDatuma" Label="Átadás dátuma" HelperText="Üresen a kiállítás dátuma." DateFormat="yyyy.MM.dd" Variant="Variant.Outlined" Editable="true" /></MudItem>
+            </MudGrid>
+        </MudTabPanel>
+
+        <MudTabPanel Text="Mellékletek" Icon="@Icons.Material.Filled.AttachFile">
+            <MudText Typo="Typo.subtitle2" Class="mb-2">4. melléklet – tervdokumentáció</MudText>
+            <MudFileUpload T="IReadOnlyList<IBrowserFile>" OnFilesChanged="TervMellekletFeltolteseAsync" Accept=".pdf,.jpg,.jpeg,.png" MaximumFileCount="10">
+                <ActivatorContent><MudButton Variant="Variant.Outlined" StartIcon="@Icons.Material.Filled.UploadFile">PDF vagy kép hozzáadása</MudButton></ActivatorContent>
+            </MudFileUpload>
+            @foreach (var path in _adatok.TervMellekletPdfPaths.Concat(_adatok.TervMellekletKepPaths).ToList())
+            {
+                <MudChip T="string" Class="ma-1" OnClose="@(() => TervMellekletTorleseAsync(path))">@System.IO.Path.GetFileName(path)</MudChip>
+            }
+            <MudDivider Class="my-4" />
+            <MudText Typo="Typo.subtitle2">5. melléklet – a felelős felülvizsgáló jogosultság-igazolása</MudText>
+            <MudText Typo="Typo.body2" Class="mb-2">A kiválasztott felülvizsgáló aktív, norma szerinti villámvédelmi bizonyítványát a rendszer automatikusan csatolja, ha az adatlapján fel van töltve.</MudText>
+            <MudText Typo="Typo.caption">@(_felelosBizonyitvanyPath == null ? "Nincs csatolható norma szerinti bizonyítvány az adatlapján." : System.IO.Path.GetFileName(_felelosBizonyitvanyPath))</MudText>
+            <MudDivider Class="my-4" />
+            <MudText Typo="Typo.subtitle2" Class="mb-2">6. melléklet – fényképfelvételek</MudText>
+            <MudFileUpload T="IReadOnlyList<IBrowserFile>" OnFilesChanged="FenykepMellekletFeltolteseAsync" Accept=".jpg,.jpeg,.png" MaximumFileCount="10">
+                <ActivatorContent><MudButton Variant="Variant.Outlined" StartIcon="@Icons.Material.Filled.AddAPhoto">Fényképek hozzáadása</MudButton></ActivatorContent>
+            </MudFileUpload>
+            @foreach (var path in _adatok.FenykepPaths.ToList())
+            {
+                <MudChip T="string" Class="ma-1" OnClose="@(() => FenykepTorleseAsync(path))">@System.IO.Path.GetFileName(path)</MudChip>
+            }
+            <MudDivider Class="my-4" />
+            <MudText Typo="Typo.subtitle2" Class="mb-2">A csatolt oldalak címei a PDF-ben</MudText>
+            <MudGrid>
+                <MudItem xs="12" md="4"><MudTextField @bind-Value="_adatok.TervMellekletMegnevezes" Label="4. melléklet – tervdokumentáció" Variant="Variant.Outlined" /></MudItem>
+                <MudItem xs="12" md="4"><MudTextField @bind-Value="_adatok.JogosultsagMellekletMegnevezes" Label="5. melléklet – jogosultság igazolása" Variant="Variant.Outlined" /></MudItem>
+                <MudItem xs="12" md="4"><MudTextField @bind-Value="_adatok.FenykepMellekletMegnevezes" Label="6. melléklet – fényképek" Variant="Variant.Outlined" /></MudItem>
+            </MudGrid>
+        </MudTabPanel>
+    </MudTabs>
+
+    <MudStack Row="true" Justify="Justify.SpaceBetween" AlignItems="AlignItems.Center" Class="mt-4 mb-6">
+        <MudButton Variant="Variant.Outlined" StartIcon="@Icons.Material.Filled.ArrowBack" OnClick="Vissza">Vissza a mérésekhez</MudButton>
+        <MudStack Row="true" Spacing="2">
+            <MudButton Variant="Variant.Outlined" Color="Color.Primary" StartIcon="@Icons.Material.Filled.Save" OnClick="@(() => MentesAsync(false))" Disabled="_feldolgozas">
+                Vázlat mentése
+            </MudButton>
+            @if (_fulek == null || _aktivFul < _fulek.Panels.Count - 1)
+            {
+                <MudButton Variant="Variant.Filled" Color="Color.Primary" EndIcon="@Icons.Material.Filled.ArrowForward" OnClick="KovetkezoSzakaszAsync" Disabled="_feldolgozas">
+                    Tovább a következő szakaszra
+                </MudButton>
+            }
+            <MudButton Variant="Variant.Filled" Color="Color.Success" StartIcon="@Icons.Material.Filled.Download" OnClick="@(() => MentesAsync(true))" Disabled="_feldolgozas">
+                @(_feldolgozas ? "Mentés és PDF készítése..." : "Mentés, készre jelölés és PDF")
+            </MudButton>
+        </MudStack>
+    </MudStack>
+}
+
+@code {
+    [Parameter] public int MellekletId { get; set; }
+    [Parameter] public int MeresId { get; set; }
+
+    private MellekletJegyzokonyv? _melleklet;
+    private Meres? _onalloMeres;
+    private Meres? _forrasMeres;
+    private VillamNormaAdatok _adatok = new();
+    private List<Ceg> _elerhetoCegek = new();
+    private List<Ugyfel> _ugyfelek = new();
+    private List<Telephely> _telephelyek = new();
+    private List<Felulvizsgalo> _felulvizsgalok = new();
+    private List<Eszkoz> _muszerek = new();
+    private string? _felelosBizonyitvanyPath;
+    private DateTime? _utolsoAutomatikusFelulvizsgalat;
+    private int _rajzOldalszam;
+    private bool _betoltes = true;
+    private bool _feldolgozas;
+    private MudTabs? _fulek;
+    private int _aktivFul;
+
+    private bool _keszreJeloltModositva;
+
+    private bool KeszreJelolt => !_keszreJeloltModositva
+        && (_onalloMeres != null
+            ? _onalloMeres.MeresStatusz == MeresStatusz.Elvegezve
+            : _melleklet?.Statusz == MellekletStatusz.Kesz);
+
+    private async Task KovetkezoSzakaszAsync()
+    {
+        // Az automatikus vázlatmentés visszavonná a „kész” státuszt, ezért ott nem ment.
+        if (KeszreJelolt)
+            Snackbar.Add("A jegyzőkönyv készre van jelölve, ezért nem mentettem automatikusan. A módosításokat a mentés gombokkal rögzítheted.", Severity.Info, options => options.VisibleStateDuration = 4000, key: "vvn-kesz");
+        else if (!await MentesAsync(false, automatikus: true))
+            return;
+
+        _aktivFul++;
+        await JS.InvokeVoidAsync("window.scrollTo", 0, 0);
+    }
+    private string? _hiba;
+
+    private IEnumerable<Telephely> SzurtVizsgalatiTelephelyek => _telephelyek
+        .Where(t => !_adatok.VizsgalatUgyfelId.HasValue || t.UgyfelId == _adatok.VizsgalatUgyfelId.Value);
+
+    private DateTime? AjanlottFelulvizsgalat => _adatok.VizsgalatIdopontja.HasValue && _adatok.FelulvizsgalatiIdokozEv() is { } ev
+        ? _adatok.VizsgalatIdopontja.Value.AddYears(ev)
+        : null;
+
+    protected override async Task OnInitializedAsync()
+    {
+        int? meresTipusId = null;
+        var vanMentettAdat = false;
+        if (MeresId > 0)
+        {
+            _onalloMeres = await MeresService.GetByIdAsync(MeresId);
+            _forrasMeres = _onalloMeres;
+            if (_onalloMeres == null)
+            {
+                _hiba = "Az önálló norma szerinti villámvédelmi mérés nem található.";
+                _betoltes = false;
+                return;
+            }
+
+            meresTipusId = _onalloMeres.MeresTipusId;
+            _adatok.VizsgalatIdopontja = _onalloMeres.Datum;
+            if (!string.IsNullOrWhiteSpace(_onalloMeres.VillamNormaAdatokJson))
+            {
+                try
+                {
+                    _adatok = System.Text.Json.JsonSerializer.Deserialize<VillamNormaAdatok>(
+                        _onalloMeres.VillamNormaAdatokJson,
+                        new System.Text.Json.JsonSerializerOptions { PropertyNameCaseInsensitive = true }) ?? new();
+                    vanMentettAdat = true;
+                }
+                catch (System.Text.Json.JsonException ex)
+                {
+                    _hiba = $"A mentett VV adatok nem olvashatók: {ex.Message}";
+                    _betoltes = false;
+                    return;
+                }
+            }
+
+            if (!string.IsNullOrWhiteSpace(_onalloMeres.JegyzokonyvAdatokJson))
+            {
+                try
+                {
+                    var foAdatok = System.Text.Json.JsonSerializer.Deserialize<JegyzokonyvAdatok>(
+                        _onalloMeres.JegyzokonyvAdatokJson,
+                        new System.Text.Json.JsonSerializerOptions { PropertyNameCaseInsensitive = true });
+                    if (foAdatok != null)
+                    {
+                        if (string.IsNullOrWhiteSpace(_adatok.JegyzokonyvSzam)) _adatok.JegyzokonyvSzam = foAdatok.JegyzokonyvSzam;
+                        if (string.IsNullOrWhiteSpace(_adatok.VizsgalatHelye)) _adatok.VizsgalatHelye = foAdatok.VizsgalatHelye;
+                        if (string.IsNullOrWhiteSpace(_adatok.VizsgalatTargya))
+                            _adatok.VizsgalatTargya = string.IsNullOrWhiteSpace(foAdatok.VizsgalatTargya) ? foAdatok.VizsgaltBerendezes : foAdatok.VizsgalatTargya;
+                        if (string.IsNullOrWhiteSpace(_adatok.Megrendelo)) _adatok.Megrendelo = foAdatok.Megrendelo;
+                        if (string.IsNullOrWhiteSpace(_adatok.Kapcsolattarto)) _adatok.Kapcsolattarto = foAdatok.KapcsolatTarto;
+                        if (string.IsNullOrWhiteSpace(_adatok.UzemiKisero)) _adatok.UzemiKisero = foAdatok.UzemiKisero;
+                        if (string.IsNullOrWhiteSpace(_adatok.VizsgalatIdotartama)) _adatok.VizsgalatIdotartama = foAdatok.VizsgalatIdotartama;
+                        if (string.IsNullOrWhiteSpace(_adatok.FelelosFelulvizsgalo)) _adatok.FelelosFelulvizsgalo = foAdatok.FelulvizsgaloNev;
+                        if (string.IsNullOrWhiteSpace(_adatok.FelelosBizonyitvany)) _adatok.FelelosBizonyitvany = foAdatok.FelulvizsgaloBizonyitvany;
+                        if (string.IsNullOrWhiteSpace(_adatok.SegitoFelulvizsgalo)) _adatok.SegitoFelulvizsgalo = foAdatok.SegitoFelulvizsgalo;
+                        if (string.IsNullOrWhiteSpace(_adatok.SegitoBizonyitvany)) _adatok.SegitoBizonyitvany = foAdatok.SegitoBizonyitvany;
+                        if (string.IsNullOrWhiteSpace(_adatok.Ellenor)) _adatok.Ellenor = foAdatok.Ellenor;
+                        if (string.IsNullOrWhiteSpace(_adatok.EllenorBizonyitvany)) _adatok.EllenorBizonyitvany = foAdatok.EllenorBizonyitvany;
+                        if (string.IsNullOrWhiteSpace(_adatok.KiallitoVallalkozas)) _adatok.KiallitoVallalkozas = foAdatok.CegNev;
+                        if (string.IsNullOrWhiteSpace(_adatok.KiallitoCim)) _adatok.KiallitoCim = foAdatok.CegCim;
+                    }
+                }
+                catch (System.Text.Json.JsonException ex)
+                {
+                    _hiba = $"A főjegyzőkönyv adatai nem olvashatók: {ex.Message}";
+                    _betoltes = false;
+                    return;
+                }
+            }
+        }
+        else
+        {
+            _melleklet = await MellekletService.GetByIdAsync(MellekletId);
+            if (_melleklet == null || _melleklet.Tipus != "VVN")
+            {
+                _hiba = "A norma szerinti villámvédelmi melléklet nem található.";
+                _betoltes = false;
+                return;
+            }
+
+            var foMeres = await MeresService.GetByIdAsync(_melleklet.MeresId);
+            _forrasMeres = foMeres;
+            meresTipusId = foMeres?.MeresTipusId;
+            if (!string.IsNullOrWhiteSpace(_melleklet.AdatokJson))
+            {
+                try
+                {
+                    _adatok = System.Text.Json.JsonSerializer.Deserialize<VillamNormaAdatok>(
+                        _melleklet.AdatokJson,
+                        new System.Text.Json.JsonSerializerOptions { PropertyNameCaseInsensitive = true }) ?? new();
+                    vanMentettAdat = true;
+                }
+                catch (System.Text.Json.JsonException ex)
+                {
+                    _hiba = $"A mentett VV adatok nem olvashatók: {ex.Message}";
+                    _betoltes = false;
+                    return;
+                }
+            }
+            else
+            {
+                if (foMeres != null)
+                {
+                    _adatok.VizsgalatIdopontja = foMeres.Datum;
+                    if (!string.IsNullOrWhiteSpace(foMeres.JegyzokonyvAdatokJson))
+                    {
+                        try
+                        {
+                            var foAdatok = System.Text.Json.JsonSerializer.Deserialize<JegyzokonyvAdatok>(
+                                foMeres.JegyzokonyvAdatokJson,
+                                new System.Text.Json.JsonSerializerOptions { PropertyNameCaseInsensitive = true });
+                            if (foAdatok != null)
+                            {
+                                _adatok.JegyzokonyvSzam = _melleklet.Szam;
+                                _adatok.VizsgalatHelye = foAdatok.VizsgalatHelye;
+                                _adatok.VizsgalatTargya = string.IsNullOrWhiteSpace(foAdatok.VizsgalatTargya) ? foAdatok.VizsgaltBerendezes : foAdatok.VizsgalatTargya;
+                                _adatok.Megrendelo = foAdatok.Megrendelo;
+                                _adatok.Kapcsolattarto = foAdatok.KapcsolatTarto;
+                                _adatok.UzemiKisero = foAdatok.UzemiKisero;
+                                _adatok.VizsgalatIdotartama = foAdatok.VizsgalatIdotartama;
+                                _adatok.FelelosFelulvizsgalo = foAdatok.FelulvizsgaloNev;
+                                _adatok.FelelosBizonyitvany = foAdatok.FelulvizsgaloBizonyitvany;
+                                _adatok.SegitoFelulvizsgalo = foAdatok.SegitoFelulvizsgalo;
+                                _adatok.SegitoBizonyitvany = foAdatok.SegitoBizonyitvany;
+                                _adatok.Ellenor = foAdatok.Ellenor;
+                                _adatok.EllenorBizonyitvany = foAdatok.EllenorBizonyitvany;
+                                _adatok.KiallitoVallalkozas = foAdatok.CegNev;
+                                _adatok.KiallitoCim = foAdatok.CegCim;
+                            }
+                        }
+                        catch (System.Text.Json.JsonException ex)
+                        {
+                            _hiba = $"A főjegyzőkönyv adatai nem olvashatók: {ex.Message}";
+                            _betoltes = false;
+                            return;
+                        }
+                    }
+                }
+            }
+            _adatok.JegyzokonyvSzam = _melleklet.Szam;
+        }
+
+        var engedelyezettCegIds = await TenantService.GetElerhhetoCegIdsAsync();
+        _elerhetoCegek = (await CegService.GetAllAsync(csakAktiv: false))
+            .Where(c => engedelyezettCegIds.Contains(c.Id)).OrderBy(c => c.Nev).ToList();
+        _ugyfelek = await UgyfelService.GetAllAsync();
+        _telephelyek = await TelephelyService.GetAllAsync();
+        _felulvizsgalok = await FelulvizsgaloService.GetAllAsync();
+        if (!_adatok.KibocsatoCegId.HasValue && !string.IsNullOrWhiteSpace(_adatok.KiallitoVallalkozas))
+            _adatok.KibocsatoCegId = _elerhetoCegek.FirstOrDefault(c => c.Nev == _adatok.KiallitoVallalkozas)?.Id;
+        _adatok.KibocsatoCegId ??= _forrasMeres?.KibocsatoCegId ?? _elerhetoCegek.FirstOrDefault()?.Id;
+        _adatok.VizsgalatUgyfelId ??= _forrasMeres?.UgyfelId;
+        _adatok.TelephelyId ??= _forrasMeres?.TelephelyId;
+        if (_adatok.VizsgalatUgyfelId == null && !string.IsNullOrWhiteSpace(_adatok.VizsgalatTargya))
+            _adatok.VizsgalatUgyfelId = _ugyfelek.FirstOrDefault(u => u.Nev == _adatok.VizsgalatTargya)?.Id;
+        if (_adatok.MegrendeloUgyfelId == null && !string.IsNullOrWhiteSpace(_adatok.Megrendelo))
+            _adatok.MegrendeloUgyfelId = _ugyfelek.FirstOrDefault(u => u.Nev == _adatok.Megrendelo)?.Id;
+        if (_adatok.FelelosFelulvizsgaloId == null && !string.IsNullOrWhiteSpace(_adatok.FelelosFelulvizsgalo))
+            _adatok.FelelosFelulvizsgaloId = _felulvizsgalok.FirstOrDefault(f => f.Nev == _adatok.FelelosFelulvizsgalo)?.Id;
+        if (_adatok.SegitoFelulvizsgaloId == null && !string.IsNullOrWhiteSpace(_adatok.SegitoFelulvizsgalo))
+            _adatok.SegitoFelulvizsgaloId = _felulvizsgalok.FirstOrDefault(f => f.Nev == _adatok.SegitoFelulvizsgalo)?.Id;
+        if (_adatok.EllenorId == null && !string.IsNullOrWhiteSpace(_adatok.Ellenor))
+            _adatok.EllenorId = _felulvizsgalok.FirstOrDefault(f => f.Nev == _adatok.Ellenor)?.Id;
+        if (_adatok.KibocsatoCegId.HasValue)
+            await KibocsatoCegValtozottAsync(_adatok.KibocsatoCegId.Value);
+        HianyzoTorzsadatokPotlasa();
+        _adatok.Felfogo.RudakAtalakitasa();
+        _adatok.Felfogo.TetofelepitmenyekAtalakitasa();
+        foreach (var sor in new[] { _adatok.Folytonossag.Felfogo, _adatok.Folytonossag.Levezeto, _adatok.Folytonossag.Foldelo, _adatok.Folytonossag.Potencialkiegyenlito }.SelectMany(s => s))
+            sor.RendbenPotlasa();
+        if (_adatok.FelelosFelulvizsgaloId.HasValue)
+        {
+            var (telefon, email) = (_adatok.FelelosTelefon, _adatok.FelelosEmail);
+            FelelosValtozott(_adatok.FelelosFelulvizsgaloId);
+            _adatok.FelelosTelefon = Potol(telefon, _adatok.FelelosTelefon);
+            _adatok.FelelosEmail = Potol(email, _adatok.FelelosEmail);
+        }
+        if (_adatok.SegitoFelulvizsgaloId.HasValue)
+            SegitoValtozott(_adatok.SegitoFelulvizsgaloId);
+        if (_adatok.EllenorId.HasValue)
+            EllenorValtozott(_adatok.EllenorId);
+
+        _adatok.TervMellekletPdfPaths ??= new();
+        _adatok.TervMellekletKepPaths ??= new();
+        _adatok.FenykepPaths ??= new();
+        _adatok.DokumentaciokKiegeszitese();
+        _adatok.VizsgalatTipusNormalizalasa();
+        _adatok.Szabvanyok ??= new();
+        if (!vanMentettAdat && meresTipusId.HasValue)
+            await BetoltAlapJogszabalyokAsync(meresTipusId.Value);
+        _adatok.KockazatiElteresek ??= new();
+        _adatok.Rendszerelemek ??= new();
+        _adatok.FoldelesMeresek ??= new();
+        _adatok.FolytonossagMeresek ??= new();
+        _muszerek = await EszkozService.GetAllAsync();
+        _adatok.Muszerek ??= new();
+        _adatok.Folytonossag ??= new();
+        _adatok.FoldelesVizsgalat ??= new();
+        // A korábbi, külön folytonosságmérési sorok átkerülnek a 8.1 alá, hogy ne vesszenek el.
+        if (_adatok.FolytonossagMeresek.Count > 0)
+        {
+            _adatok.Folytonossag.Felfogo.AddRange(_adatok.FolytonossagMeresek.Select(s => new VillamNormaFolytonossagSor
+            {
+                Megnevezes = string.Join(" – ", new[] { s.Megnevezes, s.Megjegyzes }.Where(x => !string.IsNullOrWhiteSpace(x))),
+                Ellenallas = s.Eredmeny
+            }));
+            _adatok.FolytonossagMeresek.Clear();
+        }
+        _adatok.Hibalistak ??= new();
+        _adatok.Minositesek ??= [_adatok.MinositesMegfelel ? VillamNormaAdatok.MinositesMegfelelo : VillamNormaAdatok.MinositesNemMegfelelo];
+        foreach (var lista in _adatok.Hibalistak)
+            lista.Hibak ??= new();
+        if (AjanlottFelulvizsgalat.HasValue && !_adatok.KovetkezoFelulvizsgalat.HasValue)
+            _adatok.KovetkezoFelulvizsgalat = AjanlottFelulvizsgalat;
+        if (_adatok.KovetkezoFelulvizsgalat == AjanlottFelulvizsgalat)
+            _utolsoAutomatikusFelulvizsgalat = AjanlottFelulvizsgalat;
+        _adatok.Utmutato ??= new();
+        await RajzOldalszamFrissiteseAsync();
+        _betoltes = false;
+    }
+
+    private static string Potol(string? jelenlegi, string? forras) =>
+        string.IsNullOrWhiteSpace(jelenlegi) ? forras ?? "" : jelenlegi;
+
+    private void RudMasolasa(VillamNormaFelfogorud rud)
+    {
+        var rudak = _adatok.Felfogo.Rudak!;
+        rudak.Insert(rudak.IndexOf(rud) + 1, new VillamNormaFelfogorud
+        {
+            Helye = rud.Helye,
+            Atmero = rud.Atmero,
+            RogzitesMegfelelo = rud.RogzitesMegfelelo
+        });
+    }
+
+    private void TetoMasolasa(VillamNormaTetofelepitmeny teto)
+    {
+        var tetok = _adatok.Felfogo.Tetofelepitmenyek!;
+        tetok.Insert(tetok.IndexOf(teto) + 1, new VillamNormaTetofelepitmeny
+        {
+            Meretek = teto.Meretek,
+            VedettTerben = teto.VedettTerben,
+            Megjegyzes = teto.Megjegyzes
+        });
+    }
+
+    private void HianyzoTorzsadatokPotlasa()
+    {
+        var ugyfel = _ugyfelek.FirstOrDefault(u => u.Id == _adatok.VizsgalatUgyfelId);
+        var telephely = _telephelyek.FirstOrDefault(t => t.Id == _adatok.TelephelyId);
+        if (ugyfel != null)
+            _adatok.VizsgalatTargya = ugyfel.Nev;
+        _adatok.VizsgalatHelye = Potol(_adatok.VizsgalatHelye, telephely != null ? TelephelyHelyszin(telephely) : ugyfel?.Cim);
+        _adatok.Kapcsolattarto = Potol(_adatok.Kapcsolattarto, telephely?.Kapcsolattarto);
+        _adatok.VizsgalatObjektumKapcsolattarto = Potol(_adatok.VizsgalatObjektumKapcsolattarto, telephely?.Kapcsolattarto);
+        _adatok.VizsgalatObjektumTelefon = Potol(_adatok.VizsgalatObjektumTelefon, telephely?.Telefon ?? ugyfel?.Telefon);
+        _adatok.EpitmenyMegnevezes = Potol(_adatok.EpitmenyMegnevezes, telephely?.Nev);
+        _adatok.EpitmenyPostacim = Potol(_adatok.EpitmenyPostacim, telephely?.Cim);
+
+        var megrendelo = _ugyfelek.FirstOrDefault(u => u.Id == _adatok.MegrendeloUgyfelId);
+        if (megrendelo != null)
+        {
+            _adatok.Megrendelo = megrendelo.Nev;
+            _adatok.MegrendeloCim = Potol(_adatok.MegrendeloCim, megrendelo.Cim);
+            _adatok.MegrendeloTelefon = Potol(_adatok.MegrendeloTelefon, megrendelo.Telefon);
+            _adatok.MegrendeloEmail = Potol(_adatok.MegrendeloEmail, megrendelo.Email);
+        }
+    }
+
+    private static string TelephelyHelyszin(Telephely telephely) =>
+        string.Join(", ", new[] { telephely.Nev, telephely.Cim }.Where(s => !string.IsNullOrWhiteSpace(s)));
+
+    private async Task BetoltAlapJogszabalyokAsync(int meresTipusId)
+    {
+        var hozzarendeltTetelek = await MeresTipusService.GetJogszabalyokByTipusIdAsync(meresTipusId);
+        _adatok.Szabvanyok = hozzarendeltTetelek
+            .Where(x => x.Jogszabaly != null)
+            .Select(x => new VillamNormaSzabvany
+            {
+                JogszabalyId = x.JogszabalyId,
+                Jel = x.Jogszabaly!.Szam,
+                Cim = x.Jogszabaly.Cim,
+                Kivalasztva = x.AlapertelmezettKivalasztva,
+                IsSzabvany = x.Jogszabaly.Tipus == JogszabalyTipus.Szabvany
+            })
+            .ToList();
+    }
+
+    private void LpsOsztalyValtozott(string? osztaly)
+    {
+        _adatok.LpsOsztaly = osztaly ?? "";
+        AjanlottDatumFrissitese();
+    }
+
+    private void KritikusRendszerValtozott(bool kritikus)
+    {
+        _adatok.KritikusRendszer = kritikus;
+        AjanlottDatumFrissitese();
+    }
+
+    private void SzamitottDatumVisszaallitasa()
+    {
+        _adatok.KovetkezoFelulvizsgalat = AjanlottFelulvizsgalat;
+        _utolsoAutomatikusFelulvizsgalat = AjanlottFelulvizsgalat;
+    }
+
+    private async Task RajzOldalszamFrissiteseAsync()
+    {
+        var oldalak = _adatok.TervMellekletKepPaths.Count;
+        foreach (var path in _adatok.TervMellekletPdfPaths)
+        {
+            try
+            {
+                if (await FileStorageService.GetFileBytesAsync(path) is { Length: > 0 } bytes)
+                    oldalak += BiztvillCRM.Services.PdfMergeHelper.OldalSzam(bytes);
+            }
+            catch (Exception ex)
+            {
+                Snackbar.Add($"Nem olvasható rajz melléklet ({System.IO.Path.GetFileName(path)}): {ex.Message}", Severity.Warning);
+            }
+        }
+        _rajzOldalszam = oldalak;
+    }
+
+    private void VizsgalatIdopontjaValtozott(DateTime? idopont)
+    {
+        _adatok.VizsgalatIdopontja = idopont;
+        AjanlottDatumFrissitese();
+    }
+
+    private void AjanlottDatumFrissitese()
+    {
+        var ajanlott = AjanlottFelulvizsgalat;
+        if (!_adatok.KovetkezoFelulvizsgalat.HasValue || _adatok.KovetkezoFelulvizsgalat == _utolsoAutomatikusFelulvizsgalat)
+        {
+            _adatok.KovetkezoFelulvizsgalat = ajanlott;
+            _utolsoAutomatikusFelulvizsgalat = ajanlott;
+        }
+    }
+
+    private RenderFragment Valaszto(string cimke, string ertek, Action<string> beallit, string[] lehetosegek) =>
+        @<MudSelect T="string" Value="@ertek" ValueChanged="@((string v) => beallit(v ?? string.Empty))" Label="@cimke" Variant="Variant.Outlined" Clearable="true">
+            @foreach (var lehetoseg in lehetosegek)
+            {
+                <MudSelectItem T="string" Value="@lehetoseg">@lehetoseg</MudSelectItem>
+            }
+            <MudSelectItem T="string" Value="@VillamNormaFelfogo.Egyeb">@VillamNormaFelfogo.Egyeb</MudSelectItem>
+        </MudSelect>;
+
+    // A két jelölő kizárja egymást; a kijelölt újrakattintása üresen hagyja a választ.
+    private RenderFragment IgenNemValaszto(string cimke, bool? ertek, Action<bool?> beallit) =>
+        @<div>
+            <MudText Typo="Typo.body2">@cimke</MudText>
+            <div class="d-flex flex-wrap gap-4">
+                <MudCheckBox T="bool" Value="@(ertek == true)" ValueChanged="@((bool v) => beallit(v ? true : null))" Label="Igen" Color="Color.Primary" Dense="true" />
+                <MudCheckBox T="bool" Value="@(ertek == false)" ValueChanged="@((bool v) => beallit(v ? false : null))" Label="Nem" Color="Color.Primary" Dense="true" />
+            </div>
+        </div>;
+
+    private RenderFragment JeloloLista(string cim, List<string> kivalasztottak, string[] lehetosegek) =>
+        @<div>
+            <MudText Typo="Typo.subtitle2">@cim</MudText>
+            @foreach (var lehetoseg in lehetosegek)
+            {
+                <div>
+                    <MudCheckBox T="bool" Value="@kivalasztottak.Contains(lehetoseg)" ValueChanged="@((bool jelolt) => Jeloles(kivalasztottak, lehetoseg, jelolt))" Label="@lehetoseg" Color="Color.Primary" Dense="true" />
+                </div>
+            }
+        </div>;
+
+    private RenderFragment GyengearamuUrlap(string cim, VillamNormaGyengearamu adat) =>
+        @<MudPaper Outlined="true" Class="pa-3 mb-3">
+            <MudText Typo="Typo.subtitle2">@cim</MudText>
+            <MudRadioGroup T="bool" @bind-Value="adat.Van">
+                <MudRadio T="bool" Value="true" Color="Color.Primary">Igen</MudRadio>
+                <MudRadio T="bool" Value="false" Color="Color.Primary">Nem</MudRadio>
+            </MudRadioGroup>
+            @if (adat.Van)
+            {
+                <MudGrid Class="mt-1">
+                    <MudItem xs="12" md="6"><MudTextField @bind-Value="adat.Nev" Label="Típus / név" Variant="Variant.Outlined" /></MudItem>
+                    <MudItem xs="12" md="6">@IgenNemValaszto("1. típusú (D1) villámáram-levezető beépítve", adat.Beepitve, v => adat.Beepitve = v)</MudItem>
+                    <MudItem xs="12" md="4"><MudTextField @bind-Value="adat.Gyarto" Label="Gyártó" Variant="Variant.Outlined" /></MudItem>
+                    <MudItem xs="12" md="4"><MudTextField @bind-Value="adat.GyartmanyJeloles" Label="Gyártmány jelölés" Variant="Variant.Outlined" /></MudItem>
+                    <MudItem xs="12" md="4"><MudTextField @bind-Value="adat.BeepitesiHely" Label="Beépítési hely" Variant="Variant.Outlined" /></MudItem>
+                    <MudItem xs="12" md="4">@Valaszto("Levezetőképesség (kA/ér)", adat.Levezetokepesseg, v => adat.Levezetokepesseg = v, VillamNormaGyengearamu.Levezetokepessegek)</MudItem>
+                    @if (adat.Levezetokepesseg == VillamNormaFelfogo.Egyeb)
+                    {
+                        <MudItem xs="12" md="2"><MudTextField @bind-Value="adat.LevezetokepessegEgyeb" Label="Egyéb (kA)" Variant="Variant.Outlined" /></MudItem>
+                    }
+                    <MudItem xs="12" md="4">@IgenNemValaszto("Nyomvonalvezetés megfelelő", adat.NyomvonalMegfelelo, v => adat.NyomvonalMegfelelo = v)</MudItem>
+                    <MudItem xs="12" md="4">@IgenNemValaszto("Levezető üzemképes", adat.Uzemkepes, v => adat.Uzemkepes = v)</MudItem>
+                    <MudItem xs="12"><MudTextField @bind-Value="adat.Megjegyzes" Label="Megjegyzés" Lines="2" AutoGrow="true" Variant="Variant.Outlined" /></MudItem>
+                    @if (_adatok.RobbanasveszelyesTerulet)
+                    {
+                        <MudItem xs="12"><MudText Typo="Typo.subtitle2" Color="Color.Warning">Robbanásveszélyes terület (Ex)</MudText></MudItem>
+                        <MudItem xs="12" md="6">@IgenNemValaszto("Különleges követelmények jelenléte", adat.KulonlegesKovetelmenyVan, v => adat.KulonlegesKovetelmenyVan = v)</MudItem>
+                        <MudItem xs="12" md="6">@IgenNemValaszto("Figyelembevétele megtörtént", adat.KulonlegesFigyelembeVeve, v => adat.KulonlegesFigyelembeVeve = v)</MudItem>
+                        <MudItem xs="12"><MudTextField @bind-Value="adat.KulonlegesKovetelmeny" Label="Különleges követelmény (pl. Ex (i), Ex (d))" Variant="Variant.Outlined" /></MudItem>
+                        <MudItem xs="12"><MudTextField @bind-Value="adat.KulonlegesMegjegyzes" Label="Megjegyzés (Ex)" Variant="Variant.Outlined" /></MudItem>
+                    }
+                </MudGrid>
+            }
+        </MudPaper>;
+
+    private RenderFragment EllenorzesUrlap(string cim, VillamNormaEllenorzes adat) =>
+        @<MudGrid Class="mb-2">
+            <MudItem xs="12" md="6">@IgenNemValaszto(cim, adat.Valasz, v => adat.Valasz = v)</MudItem>
+            <MudItem xs="12" md="6"><MudTextField @bind-Value="adat.Megjegyzes" Label="Megjegyzés" Variant="Variant.Outlined" /></MudItem>
+        </MudGrid>;
+
+    private void MinositesValtozott(string minosites, bool jelolt)
+    {
+        var lista = _adatok.Minositesek!;
+        // A megfelelő / nem megfelelő / hibaelhárítás után megfelelő kizárja egymást.
+        if (jelolt && minosites != VillamNormaAdatok.MinositesTervezoi)
+            lista.RemoveAll(m => m != VillamNormaAdatok.MinositesTervezoi);
+        Jeloles(lista, minosites, jelolt);
+        _adatok.MinositesMegfelel = lista.Contains(VillamNormaAdatok.MinositesMegfelelo);
+    }
+
+    private static void Jeloles(List<string> lista, string ertek, bool jelolt)
+    {
+        lista.Remove(ertek);
+        if (jelolt)
+            lista.Add(ertek);
+    }
+
+    private async Task MuszerValtozottAsync(int index, int? eszkozId)
+    {
+        var eszkoz = _muszerek.FirstOrDefault(m => m.Id == eszkozId);
+        if (eszkoz == null)
+        {
+            _adatok.Muszerek[index] = new MuszerSor();
+            return;
+        }
+
+        var kalibracio = (await KalibracioService.GetByEszkozIdAsync(eszkoz.Id)).FirstOrDefault();
+        _adatok.Muszerek[index] = new MuszerSor
+        {
+            EszkozId = eszkoz.Id,
+            Tipus = eszkoz.Tipus ?? eszkoz.Nev ?? "",
+            GyariSzam = eszkoz.GyariSzam ?? "",
+            Kalibralas = kalibracio?.Datum.ToString("yyyy.MM.dd") ?? ""
+        };
+    }
+
+    private RenderFragment BontasiHelyUrlap(Dictionary<string, string> ertekek) =>
+        @<div>
+            @foreach (var csoport in VillamNormaFolytonossag.MeresiHelyCsoportok)
+            {
+                <div class="mb-3" style="display:grid; grid-template-columns:repeat(auto-fill, minmax(90px, 1fr)); gap:8px;">
+                    @foreach (var hely in csoport)
+                    {
+                        <MudTextField T="string" Value="@ertekek.GetValueOrDefault(hely)" ValueChanged="@((string v) => ertekek[hely] = v ?? string.Empty)" Label="@($"{hely} (Ω)")" Variant="Variant.Outlined" Margin="Margin.Dense" />
+                    }
+                </div>
+            }
+        </div>;
+
+    private RenderFragment FolytonossagUrlap(string cim, List<VillamNormaFolytonossagSor> sorok) =>
+        @<MudPaper Outlined="true" Class="pa-3 mt-3">
+            <MudText Typo="Typo.subtitle2" Class="mb-2">@cim</MudText>
+            @foreach (var sor in sorok)
+            {
+                <MudGrid Class="mb-1" AlignItems="AlignItems.Center">
+                    <MudItem xs="12" md="6"><MudTextField @bind-Value="sor.Megnevezes" Label="Megnevezés" Variant="Variant.Outlined" Margin="Margin.Dense" /></MudItem>
+                    <MudItem xs="5" md="2">@IgenNemValaszto("Rendben van", sor.Rendben, v => sor.Rendben = v)</MudItem>
+                    <MudItem xs="5" md="3"><MudTextField T="string" Value="sor.Ellenallas" ValueChanged="@((string v) => sor.EllenallasBeallitasa(v))" Label="Ellenállás (Ω)" Variant="Variant.Outlined" Margin="Margin.Dense" /></MudItem>
+                    <MudItem xs="2" md="1"><MudIconButton Icon="@Icons.Material.Filled.DeleteOutline" Color="Color.Error" OnClick="@(() => sorok.Remove(sor))" /></MudItem>
+                </MudGrid>
+            }
+            <MudButton Variant="Variant.Text" StartIcon="@Icons.Material.Filled.Add" OnClick="@(() => sorok.Add(new VillamNormaFolytonossagSor()))">Sor hozzáadása</MudButton>
+        </MudPaper>;
+
+    private IEnumerable<Ugyfel> SzurtUgyfelek => _ugyfelek
+        .Where(u => !_adatok.KibocsatoCegId.HasValue || u.CegId == _adatok.KibocsatoCegId.Value);
+
+    private Task KibocsatoCegValtozottAsync(int? cegId)
+    {
+        _adatok.KibocsatoCegId = cegId;
+        var ceg = _elerhetoCegek.FirstOrDefault(c => c.Id == cegId);
+        _adatok.KiallitoVallalkozas = ceg?.Nev ?? "";
+        _adatok.KiallitoCim = ceg?.Cim ?? "";
+        if (_adatok.VizsgalatUgyfelId.HasValue && !_ugyfelek.Any(u => u.Id == _adatok.VizsgalatUgyfelId && (cegId == null || u.CegId == cegId)))
+        {
+            _adatok.VizsgalatUgyfelId = null;
+            _adatok.TelephelyId = null;
+            _adatok.VizsgalatTargya = "";
+            _adatok.VizsgalatHelye = "";
+            _adatok.EpitmenyMegnevezes = "";
+            _adatok.EpitmenyPostacim = "";
+            _adatok.Kapcsolattarto = "";
+            _adatok.VizsgalatObjektumKapcsolattarto = "";
+            _adatok.VizsgalatObjektumTelefon = "";
+        }
+        if (_adatok.MegrendeloUgyfelId.HasValue && !_ugyfelek.Any(u => u.Id == _adatok.MegrendeloUgyfelId && (cegId == null || u.CegId == cegId)))
+        {
+            _adatok.MegrendeloUgyfelId = null;
+            _adatok.Megrendelo = "";
+            _adatok.MegrendeloKapcsolattarto = "";
+            _adatok.MegrendeloCim = "";
+            _adatok.MegrendeloTelefon = "";
+            _adatok.MegrendeloEmail = "";
+        }
+        return Task.CompletedTask;
+    }
+
+    private void VizsgalatUgyfelValtozott(int? ugyfelId)
+    {
+        _adatok.VizsgalatUgyfelId = ugyfelId;
+        _adatok.TelephelyId = null;
+        var ugyfel = _ugyfelek.FirstOrDefault(u => u.Id == ugyfelId);
+        _adatok.VizsgalatTargya = ugyfel?.Nev ?? "";
+        _adatok.VizsgalatHelye = ugyfel?.Cim ?? "";
+        _adatok.VizsgalatObjektumKapcsolattarto = "";
+        _adatok.VizsgalatObjektumTelefon = ugyfel?.Telefon ?? "";
+        _adatok.EpitmenyMegnevezes = "";
+        _adatok.EpitmenyPostacim = "";
+    }
+
+    private Task VizsgalatUgyfelValtozottAsync(int? ugyfelId)
+    {
+        VizsgalatUgyfelValtozott(ugyfelId);
+        return Task.CompletedTask;
+    }
+
+    private void TelephelyValtozott(int? telephelyId)
+    {
+        _adatok.TelephelyId = telephelyId;
+        var telephely = _telephelyek.FirstOrDefault(t => t.Id == telephelyId);
+        if (telephely != null)
+        {
+            _adatok.VizsgalatHelye = TelephelyHelyszin(telephely);
+            _adatok.EpitmenyMegnevezes = telephely.Nev;
+            _adatok.EpitmenyPostacim = telephely.Cim ?? "";
+            _adatok.Kapcsolattarto = telephely.Kapcsolattarto ?? "";
+            _adatok.VizsgalatObjektumKapcsolattarto = telephely.Kapcsolattarto ?? "";
+            _adatok.VizsgalatObjektumTelefon = telephely.Telefon ?? "";
+        }
+        else
+        {
+            var ugyfel = _ugyfelek.FirstOrDefault(u => u.Id == _adatok.VizsgalatUgyfelId);
+            _adatok.VizsgalatHelye = ugyfel?.Cim ?? "";
+            _adatok.EpitmenyMegnevezes = "";
+            _adatok.EpitmenyPostacim = "";
+            _adatok.Kapcsolattarto = "";
+            _adatok.VizsgalatObjektumKapcsolattarto = "";
+            _adatok.VizsgalatObjektumTelefon = ugyfel?.Telefon ?? "";
+        }
+    }
+
+    private void MegrendeloValtozott(int? ugyfelId)
+    {
+        _adatok.MegrendeloUgyfelId = ugyfelId;
+        var ugyfel = _ugyfelek.FirstOrDefault(u => u.Id == ugyfelId);
+        _adatok.Megrendelo = ugyfel?.Nev ?? "";
+        _adatok.MegrendeloCim = ugyfel?.Cim ?? "";
+        _adatok.MegrendeloTelefon = ugyfel?.Telefon ?? "";
+        _adatok.MegrendeloEmail = ugyfel?.Email ?? "";
+        _adatok.MegrendeloKapcsolattarto = "";
+    }
+
+    private void RendelkezesreAllValtozott(VillamNormaDokumentum dokumentum, bool rendelkezesreAll)
+    {
+        dokumentum.RendelkezesreAll = rendelkezesreAll;
+        if (rendelkezesreAll) DokumentaciokKiegeszitese();
+    }
+
+    private void DokumentumDatumValtozott(VillamNormaDokumentum dokumentum, DateTime? datum)
+    {
+        dokumentum.Datum = datum;
+        if (datum.HasValue) DokumentaciokKiegeszitese();
+    }
+
+    private void DokumentumKeszitoValtozott(VillamNormaDokumentum dokumentum, string? nev)
+    {
+        dokumentum.Keszitette = nev ?? "";
+        if (!string.IsNullOrWhiteSpace(nev)) DokumentaciokKiegeszitese();
+    }
+
+    private void TervezoNevValtozott(string? nev)
+    {
+        var elozoNev = _adatok.TervezoNev;
+        _adatok.TervezoNev = nev ?? "";
+        foreach (var dokumentum in _adatok.Dokumentaciok)
+        {
+            if (!string.IsNullOrWhiteSpace(elozoNev) && dokumentum.Keszitette == elozoNev)
+                dokumentum.Keszitette = _adatok.TervezoNev;
+        }
+        DokumentaciokKiegeszitese();
+    }
+
+    // Csak a bepipált dokumentációk üres mezőit tölti ki, a beírt értékeket nem írja felül.
+    private void DokumentaciokKiegeszitese()
+    {
+        var dokumentumok = _adatok.Dokumentaciok
+            .Where(d => d.RendelkezesreAll && d.Megnevezes != VillamNormaAdatok.TmmkTartalomDokumentum)
+            .ToList();
+        var keszito = string.IsNullOrWhiteSpace(_adatok.TervezoNev)
+            ? dokumentumok.FirstOrDefault(d => !string.IsNullOrWhiteSpace(d.Keszitette))?.Keszitette
+            : _adatok.TervezoNev;
+        var datum = dokumentumok.FirstOrDefault(d => d.Datum.HasValue)?.Datum;
+
+        foreach (var dokumentum in dokumentumok)
+        {
+            if (string.IsNullOrWhiteSpace(dokumentum.Keszitette)) dokumentum.Keszitette = keszito ?? "";
+            dokumentum.Datum ??= datum;
+        }
+    }
+
+    private void FelelosValtozott(int? felulvizsgaloId)
+    {
+        _adatok.FelelosFelulvizsgaloId = felulvizsgaloId;
+        var felulvizsgalo = _felulvizsgalok.FirstOrDefault(f => f.Id == felulvizsgaloId);
+        var bizonyitvany = LegfrissebbVvnBizonyitvany(felulvizsgalo);
+        _adatok.FelelosFelulvizsgalo = felulvizsgalo?.Nev ?? "";
+        _adatok.FelelosTelefon = felulvizsgalo?.Telefon ?? "";
+        _adatok.FelelosEmail = felulvizsgalo?.Email ?? "";
+        _adatok.FelelosBizonyitvany = bizonyitvany?.BizonyitvanySzam ?? "";
+        _adatok.FelelosNyilvantartasiSzam = _adatok.FelelosBizonyitvany;
+        _adatok.FelelosBizonyitvanyPath = bizonyitvany?.BizonyitvanyPath;
+        _felelosBizonyitvanyPath = _adatok.FelelosBizonyitvanyPath;
+    }
+
+    private void SegitoValtozott(int? felulvizsgaloId)
+    {
+        _adatok.SegitoFelulvizsgaloId = felulvizsgaloId;
+        var felulvizsgalo = _felulvizsgalok.FirstOrDefault(f => f.Id == felulvizsgaloId);
+        _adatok.SegitoFelulvizsgalo = felulvizsgalo?.Nev ?? "";
+        _adatok.SegitoBizonyitvany = LegfrissebbVvnBizonyitvany(felulvizsgalo)?.BizonyitvanySzam ?? "";
+        _adatok.SegitoTelefon = felulvizsgalo?.Telefon ?? "";
+        _adatok.SegitoEmail = felulvizsgalo?.Email ?? "";
+    }
+
+    private void EllenorValtozott(int? felulvizsgaloId)
+    {
+        _adatok.EllenorId = felulvizsgaloId;
+        var felulvizsgalo = _felulvizsgalok.FirstOrDefault(f => f.Id == felulvizsgaloId);
+        _adatok.Ellenor = felulvizsgalo?.Nev ?? "";
+        _adatok.EllenorBizonyitvany = LegfrissebbVvnBizonyitvany(felulvizsgalo)?.BizonyitvanySzam ?? "";
+        _adatok.EllenorTelefon = felulvizsgalo?.Telefon ?? "";
+        _adatok.EllenorEmail = felulvizsgalo?.Email ?? "";
+    }
+
+    private static FelulvizsgaloKepzes? LegfrissebbVvnBizonyitvany(Felulvizsgalo? felulvizsgalo) => felulvizsgalo?.Kepzesek
+        .Where(k => k.Aktiv && !string.IsNullOrWhiteSpace(k.BizonyitvanySzam) && k.KepzesTipus != null
+            && (string.Equals(k.KepzesTipus.Kod, "VVN_BIZONYITVANY", StringComparison.OrdinalIgnoreCase)
+                || k.KepzesTipus.Nev.Contains("norma szerinti villámvédelmi", StringComparison.OrdinalIgnoreCase)))
+        .OrderByDescending(k => k.BizonyitvanyKelte)
+        .FirstOrDefault();
+
+    private async Task TervMellekletFeltolteseAsync(InputFileChangeEventArgs args)
+    {
+        foreach (var file in args.GetMultipleFiles(10))
+            await MellekletFeltolteseAsync(file, isPhoto: false);
+        await RajzOldalszamFrissiteseAsync();
+    }
+
+    private async Task FenykepMellekletFeltolteseAsync(InputFileChangeEventArgs args)
+    {
+        foreach (var file in args.GetMultipleFiles(10))
+            await MellekletFeltolteseAsync(file, isPhoto: true);
+    }
+
+    private async Task MellekletFeltolteseAsync(IBrowserFile file, bool isPhoto)
+    {
+        var extension = System.IO.Path.GetExtension(file.Name).ToLowerInvariant();
+        var allowed = isPhoto ? new[] { ".jpg", ".jpeg", ".png" } : new[] { ".pdf", ".jpg", ".jpeg", ".png" };
+        if (!allowed.Contains(extension) || file.Size > 10 * 1024 * 1024)
+        {
+            Snackbar.Add("Csak PDF vagy JPG/PNG fájl tölthető fel, legfeljebb 10 MB méretben.", Severity.Warning);
+            return;
+        }
+        var cegId = _adatok.KibocsatoCegId ?? TenantService.GetCurrentCegId();
+        var cegNev = _elerhetoCegek.FirstOrDefault(c => c.Id == cegId)?.Nev ?? "Ismeretlen";
+        try
+        {
+            using var stream = file.OpenReadStream(10 * 1024 * 1024);
+            var path = await FileStorageService.SaveFileAsync(stream, file.Name, cegNev,
+                $"vvn-{_onalloMeres?.Id ?? _melleklet?.MeresId ?? 0}",
+                isPhoto ? "vvn-fenykep-melleklet" : "vvn-terv-melleklet", allowed, 10);
+            if (path == null)
+            {
+                Snackbar.Add("A melléklet feltöltése nem sikerült.", Severity.Error);
+                return;
+            }
+            if (isPhoto || extension != ".pdf")
+                (isPhoto ? _adatok.FenykepPaths : _adatok.TervMellekletKepPaths).Add(path);
+            else
+                _adatok.TervMellekletPdfPaths.Add(path);
+        }
+        catch (Exception ex)
+        {
+            Snackbar.Add($"Hiba a melléklet feltöltésekor: {ex.Message}", Severity.Error);
+        }
+    }
+
+    private async Task TervMellekletTorleseAsync(string path)
+    {
+        if (!await FileStorageService.DeleteFileAsync(path))
+        {
+            Snackbar.Add("A fájl törlése nem sikerült.", Severity.Error);
+            return;
+        }
+        _adatok.TervMellekletPdfPaths.Remove(path);
+        _adatok.TervMellekletKepPaths.Remove(path);
+        await RajzOldalszamFrissiteseAsync();
+    }
+
+    private async Task FenykepTorleseAsync(string path)
+    {
+        if (!await FileStorageService.DeleteFileAsync(path))
+        {
+            Snackbar.Add("A fénykép törlése nem sikerült.", Severity.Error);
+            return;
+        }
+        _adatok.FenykepPaths.Remove(path);
+    }
+
+    private async Task<List<VillamNormaPdfMelleklet>> PdfMellekletekBetolteseAsync()
+    {
+        var mellekletek = new List<VillamNormaPdfMelleklet>();
+        await FajlokHozzaadasaAsync(_adatok.TervMellekletPdfPaths, false, _adatok.TervMellekletMegnevezes, mellekletek);
+        await FajlokHozzaadasaAsync(_adatok.TervMellekletKepPaths, true, _adatok.TervMellekletMegnevezes, mellekletek);
+        if (!string.IsNullOrWhiteSpace(_adatok.FelelosBizonyitvanyPath))
+            await FajlokHozzaadasaAsync(new[] { _adatok.FelelosBizonyitvanyPath }, !System.IO.Path.GetExtension(_adatok.FelelosBizonyitvanyPath).Equals(".pdf", StringComparison.OrdinalIgnoreCase), _adatok.JogosultsagMellekletMegnevezes, mellekletek);
+        await FajlokHozzaadasaAsync(_adatok.FenykepPaths, true, _adatok.FenykepMellekletMegnevezes, mellekletek);
+        return mellekletek;
+    }
+
+    private async Task FajlokHozzaadasaAsync(IEnumerable<string> paths, bool kep, string cimke, List<VillamNormaPdfMelleklet> mellekletek)
+    {
+        foreach (var path in paths)
+        {
+            var bytes = await FileStorageService.GetFileBytesAsync(path);
+            if (bytes == null || bytes.Length == 0)
+                throw new InvalidOperationException($"A melléklet fájl nem olvasható: {System.IO.Path.GetFileName(path)}");
+            mellekletek.Add(new VillamNormaPdfMelleklet { Cimke = cimke, Tartalom = bytes, Kep = kep });
+        }
+    }
+
+    private async Task<bool> MentesAsync(bool kesz, bool automatikus = false)
+    {
+        if (_melleklet == null && _onalloMeres == null) return false;
+        if (kesz)
+        {
+            var hianyzoAdatok = new List<string>();
+            if (string.IsNullOrWhiteSpace(_adatok.VizsgalatHelye)) hianyzoAdatok.Add("vizsgálat helye");
+            if (string.IsNullOrWhiteSpace(_adatok.VizsgalatTargya)) hianyzoAdatok.Add("vizsgálat tárgya");
+            if (!_adatok.VizsgalatIdopontja.HasValue) hianyzoAdatok.Add("vizsgálat időpontja");
+            if (string.IsNullOrWhiteSpace(_adatok.FelelosFelulvizsgalo)) hianyzoAdatok.Add("felelős felülvizsgáló");
+            if (!_adatok.Szabvanyok.Any(s => s.Kivalasztva && s.IsSzabvany && !string.IsNullOrWhiteSpace(s.Jel))) hianyzoAdatok.Add("alkalmazott szabvány");
+            if (string.IsNullOrWhiteSpace(_adatok.MinositesZaradek)) hianyzoAdatok.Add("minősítő záradék");
+            if (hianyzoAdatok.Count > 0)
+            {
+                Snackbar.Add($"A készre jelöléshez töltsd ki: {string.Join(", ", hianyzoAdatok)}.", Severity.Warning);
+                return false;
+            }
+        }
+
+        _feldolgozas = true;
+        try
+        {
+            var jegyzokonyvSzam = _melleklet?.Szam ?? _adatok.JegyzokonyvSzam;
+            if (string.IsNullOrWhiteSpace(jegyzokonyvSzam) && _onalloMeres != null)
+                jegyzokonyvSzam = $"VVN-{_onalloMeres.Id:D6}";
+            _adatok.JegyzokonyvSzam = jegyzokonyvSzam;
+            byte[]? pdf = null;
+            if (kesz)
+            {
+                var mellekletek = await PdfMellekletekBetolteseAsync();
+                var ceg = _elerhetoCegek.FirstOrDefault(c => c.Id == _adatok.KibocsatoCegId)
+                    ?? await CegService.GetByIdAsync(TenantService.GetCurrentCegId());
+                var cegLogo = !string.IsNullOrWhiteSpace(ceg?.LogoPath)
+                    ? await FileStorageService.GetFileBytesAsync(ceg.LogoPath)
+                    : null;
+                pdf = await VillamNormaPdfService.GeneralasAsync(_adatok, mellekletek, ceg, cegLogo);
+            }
+            var json = System.Text.Json.JsonSerializer.Serialize(_adatok);
+            if (_onalloMeres != null)
+            {
+                await MeresService.MentesVillamNormaAdatokkalAsync(
+                    _onalloMeres.Id, json, kesz, _adatok.MinositesMegfelel, _adatok.KovetkezoFelulvizsgalat, _adatok.VizsgalatIdopontja,
+                    _adatok.KibocsatoCegId, _adatok.VizsgalatUgyfelId, _adatok.TelephelyId);
+            }
+            else
+            {
+                await MellekletService.MentAdatokAsync(_melleklet!.Id, json, kesz);
+            }
+
+            if (!kesz)
+            {
+                _keszreJeloltModositva = true;
+                if (!automatikus)
+                    Snackbar.Add("A norma szerinti VV jegyzőkönyv vázlata elmentve.", Severity.Success);
+                return true;
+            }
+
+            await JS.InvokeVoidAsync("downloadFileFromBytes", $"{jegyzokonyvSzam.Replace('/', '-')}.pdf", "application/pdf", pdf!);
+            Snackbar.Add("A norma szerinti VV jegyzőkönyv elmentve és készre jelölve.", Severity.Success);
+            Navigation.NavigateTo("/meresek");
+            return true;
+        }
+        catch (Exception ex)
+        {
+            Snackbar.Add($"Hiba a VV jegyzőkönyv mentésekor: {ex.Message}", Severity.Error);
+            return false;
+        }
+        finally
+        {
+            _feldolgozas = false;
+        }
+    }
+
+    private void Vissza() => Navigation.NavigateTo("/meresek");
+}

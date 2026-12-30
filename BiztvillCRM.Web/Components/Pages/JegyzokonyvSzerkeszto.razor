@@ -156,7 +156,7 @@
                     <MudStack Row="true" AlignItems="AlignItems.Center" Spacing="1">
                         <MudSelect T="int" Value="_kivalasztottTelephelyId" ValueChanged="OnTelephelyValtozas" Label="Telephely *"
                                    Variant="Variant.Outlined" Disabled="@(_szurtTelephelyek.Count == 0)"
-                                   HelperText="A kapcsolt mellékletek telephelye is változik; szöveges helyszín- és mérési adataikat ellenőrizni kell."
+                                   HelperText="Telephelyváltáskor a jegyzőkönyv és a HVM, AVK, SZI mellékletek helyszíne felülíródik, a kézzel megadott is. A mérési adatokat ellenőrizni kell."
                                    ToStringFunc="@(id => _szurtTelephelyek.FirstOrDefault(t => t.Id == id)?.Nev ?? "")"
                                    Style="flex:1;">
                             @foreach (var telephely in _szurtTelephelyek)
@@ -266,9 +266,10 @@
                 
                 <MudItem xs="12" md="6">
                     <MudTextField @bind-Value="_adatok.VizsgalatHelye" Label="Vizsgálat helye"
-                                  Variant="Variant.Outlined" />
+                                  Variant="Variant.Outlined"
+                                  HelperText="A helyszín módosítása mentéskor felülírja a HVM, AVK és SZI mellékletek helyszínét is." />
                 </MudItem>
-                
+
                 @if (!IsHordozhatoTipus() && !IsMeresTipus())
                 {
                     <MudItem xs="12" md="6">
@@ -522,6 +523,14 @@
                                    OnClick="Lepes2IdoszakosVbfTovabbAsync"
                                    EndIcon="@Icons.Material.Filled.ArrowForward">
                             Tovább az időszakos VBF szerkesztőhöz
+                        </MudButton>
+                    }
+                    else if (IsVillamNormaTipus())
+                    {
+                        <MudButton Variant="Variant.Filled" Color="Color.Primary"
+                                   OnClick="Lepes2VillamNormaTovabbAsync"
+                                   EndIcon="@Icons.Material.Filled.ArrowForward">
+                            Tovább a norma szerinti villámvédelmi felülvizsgálathoz
                         </MudButton>
                     }
                     else if (IsVillamNemNormaTipus())
@@ -1579,12 +1588,14 @@
             // A mérés eredménye külön mezőben is tárolódik. A nem megfelelt érték élvezzen
             // elsőbbséget, ha a jegyzőkönyv JSON-ja és a mérés mezője eltérne.
             if (string.Equals(meres.Eredmeny, "NEM FELELT MEG", StringComparison.OrdinalIgnoreCase) ||
-                string.Equals(_adatok.Eredmeny, "NEM FELELT MEG", StringComparison.OrdinalIgnoreCase))
+                string.Equals(_adatok.Eredmeny, "NEM FELELT MEG", StringComparison.OrdinalIgnoreCase) ||
+                (IsHordozhatoTipus() && _adatok.Eszkozok.Any(e => e.Megtekint == "NMF")))
             {
                 _adatok.Eredmeny = "NEM FELELT MEG";
                 _adatok.VegsoMinosites = "NEM FELELT MEG";
             }
-            else if (string.IsNullOrWhiteSpace(_adatok.Eredmeny))
+            else if (string.IsNullOrWhiteSpace(_adatok.Eredmeny) &&
+                     !(IsHordozhatoTipus() && _adatok.Eszkozok.Any(e => e.Megtekint != "MF")))
             {
                 _adatok.Eredmeny = string.IsNullOrWhiteSpace(meres.Eredmeny) ? "MEGFELELT" : meres.Eredmeny;
                 if (string.IsNullOrWhiteSpace(_adatok.VegsoMinosites))
@@ -1675,10 +1686,15 @@
             _adatok.Eredmeny = "NEM FELELT MEG";
             _adatok.VegsoMinosites = "NEM FELELT MEG";
         }
-        else if (eszkozok.Any())
+        else if (eszkozok.Any() && eszkozok.All(e => e.Megtekint == "MF"))
         {
             _adatok.Eredmeny = "MEGFELELT";
             _adatok.VegsoMinosites = "MEGFELELT";
+        }
+        else
+        {
+            _adatok.Eredmeny = "";
+            _adatok.VegsoMinosites = "";
         }
     }
     private int? GetMuszerEszkozId(int index)
@@ -1879,6 +1895,8 @@
             || _kivalasztottTipusId == 5;
     }
 
+    private bool IsVillamNormaTipus() => GetAktualisTipusKod() == "VVN";
+
     private bool IsVillamNemNormaTipus()
     {
         if (GetAktualisTipusKod() == "VVN-NEM") return true;
@@ -1966,8 +1984,12 @@
 
     private async Task MellekletMegnyitas(MellekletJegyzokonyv m)
     {
-        // Jövőbeli típusok helye:
-        // A meglévő MellekletMegnyitas metóduson belül, az AVK blokk UTÁN:
+        if (m.Tipus == "VVN")
+        {
+            Navigation.NavigateTo($"/villam-norma-szerkeszto/{m.Id}");
+            return;
+        }
+
         if (m.Tipus == "HVM")
         {
             Navigation.NavigateTo($"/hvm-szerkeszto/{m.Id}");
@@ -2077,6 +2099,54 @@
             }
 
             Navigation.NavigateTo($"/idoszakos-vbf/{meresId}");
+        }
+        catch (Exception ex)
+        {
+            Snackbar.Add($"Hiba: {ex.Message}", Severity.Error);
+        }
+        finally
+        {
+            _feldolgozas = false;
+        }
+    }
+
+    private async Task Lepes2VillamNormaTovabbAsync()
+    {
+        _feldolgozas = true;
+        StateHasChanged();
+        try
+        {
+            int meresId;
+            if (!MeresId.HasValue || MeresId == 0)
+            {
+                if (_ujonnanMentettMeresId.HasValue)
+                {
+                    meresId = _ujonnanMentettMeresId.Value;
+                    await MeresService.MentesJegyzokonyvAdatokkalAsync(meresId, _adatok, _kivalasztottUgyfelId, _kivalasztottTelephelyId);
+                }
+                else
+                {
+                    var ujMeres = await MeresService.CreateAsync(new Meres
+                    {
+                        UgyfelId = _kivalasztottUgyfelId,
+                        TelephelyId = _kivalasztottTelephelyId,
+                        MeresTipusId = _kivalasztottTipusId,
+                        Datum = _vizsgalatDatum ?? DateTime.Today,
+                        MeresStatusz = MeresStatusz.Folyamatban,
+                        KibocsatoCegId = KibocsatoCegIdMentesre,
+                        JegyzokonyvAdatokJson = System.Text.Json.JsonSerializer.Serialize(_adatok)
+                    });
+                    meresId = ujMeres.Id;
+                    _ujonnanMentettMeresId = meresId;
+                }
+            }
+            else
+            {
+                meresId = MeresId.Value;
+                await MeresService.MentesJegyzokonyvAdatokkalAsync(meresId, _adatok, _kivalasztottUgyfelId, _kivalasztottTelephelyId);
+            }
+
+            Navigation.NavigateTo($"/villam-norma-szerkeszto/meres/{meresId}");
         }
         catch (Exception ex)
         {

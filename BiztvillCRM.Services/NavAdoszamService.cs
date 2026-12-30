@@ -194,29 +194,41 @@ public class NavAdoszamService : INavAdoszamService
                 return Hiba(msg);
             }
 
-            // taxpayerData az api névtérben van
-            var taxpayer = root?.Descendants(api + "taxpayerData").FirstOrDefault();
+            // A NAV válaszok névtere változhat, ezért a helyi elemnevekkel keresünk.
+            var taxpayer = root?.Descendants()
+                .FirstOrDefault(x => string.Equals(x.Name.LocalName, "taxpayerData", StringComparison.OrdinalIgnoreCase));
             if (taxpayer is null)
                 return Hiba("Az adószám nem található a NAV rendszerben.");
 
-            var cimek = taxpayer.Descendants(api + "taxpayerAddressItem").ToList();
-            var szekhely = cimek.FirstOrDefault(x => x.Descendants(api + "taxpayerAddressType").FirstOrDefault()?.Value == "HQ")
-                           ?? cimek.FirstOrDefault();
+            string? AdatMezo(XElement? elem, params string[] localNames) =>
+                elem?.Descendants()
+                    .FirstOrDefault(x => localNames.Any(name =>
+                        string.Equals(x.Name.LocalName, name, StringComparison.OrdinalIgnoreCase)))?.Value?.Trim();
 
-            // A cím mezők (postalCode, city, streetName, stb.) a NAV válaszban a taxpayerAddressItem alatt
-            // több szintre is beágyazva lehetnek (taxpayerAddress -> detailedAddress/simpleAddress),
-            // ezért Descendants()-szel keresünk rájuk, függetlenül a pontos beágyazási mélységtől.
-            string? CimMezo(string nev) => szekhely?.Descendants(api + nev).FirstOrDefault()?.Value;
+            var cimek = taxpayer.Descendants()
+                .Where(x => string.Equals(x.Name.LocalName, "taxpayerAddressItem", StringComparison.OrdinalIgnoreCase))
+                .ToList();
+
+            var szekhely = cimek.FirstOrDefault(x =>
+            {
+                var tipus = AdatMezo(x, "taxpayerAddressType", "addressType");
+                return string.Equals(tipus, "HQ", StringComparison.OrdinalIgnoreCase);
+            }) ?? cimek.FirstOrDefault();
+
+            var kozterulet = AdatMezo(szekhely, "streetName", "streetNameAndNumber")
+                             ?? AdatMezo(szekhely, "additionalAddressDetail");
+            var hazszam = AdatMezo(szekhely, "number", "buildingNumber", "houseNumber");
 
             return new NavAdoszamEredmeny
             {
                 Sikeres           = true,
-                CegNev            = taxpayer.Element(api + "taxpayerName")?.Value,
-                IranyitoSzam      = CimMezo("postalCode"),
-                Telepules         = CimMezo("city"),
-                Kozterulet        = CimMezo("streetName"),
-                KozteruletJellege = CimMezo("publicPlaceCategory"),
-                Hazszam           = CimMezo("number"),
+                Adoszam           = AdatMezo(taxpayer, "taxpayerTaxNumber", "taxNumber"),
+                CegNev            = AdatMezo(taxpayer, "taxpayerName", "name"),
+                IranyitoSzam      = AdatMezo(szekhely, "postalCode"),
+                Telepules         = AdatMezo(szekhely, "city", "settlement"),
+                Kozterulet        = kozterulet,
+                KozteruletJellege = AdatMezo(szekhely, "publicPlaceCategory"),
+                Hazszam           = hazszam,
             };
         }
         catch (Exception ex)

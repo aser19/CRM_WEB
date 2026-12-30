@@ -80,6 +80,10 @@ else
 			<MudIcon Icon="@Icons.Material.Filled.ElectricalServices" Class="mr-2" />
 			Hordozható készülékek listája
 		</MudText>
+		@if (_adatok.Eszkozok.Any(e => string.IsNullOrWhiteSpace(e.Megtekint) || string.IsNullOrWhiteSpace(e.VedelmiOsztaly)))
+		{
+			<MudAlert Severity="Severity.Warning" Class="mb-3">Egyes eszközök védelmi osztálya vagy szemrevételezése hiányzik. Ellenőrizze és egészítse ki az adatokat.</MudAlert>
+		}
 		<HordozhatoEszkozLista
 			Eszkozok="_adatok.Eszkozok"
 			EszkozokChanged="OnEszkozokValtozas" />
@@ -246,10 +250,15 @@ else
 			_adatok.Eredmeny = "NEM FELELT MEG";
 			_adatok.VegsoMinosites = "NEM FELELT MEG";
 		}
-		else if (eszkozok.Any())
+		else if (eszkozok.Any() && eszkozok.All(e => e.Megtekint == "MF"))
 		{
 			_adatok.Eredmeny = "MEGFELELT";
 			_adatok.VegsoMinosites = "MEGFELELT";
+		}
+		else
+		{
+			_adatok.Eredmeny = "";
+			_adatok.VegsoMinosites = "";
 		}
 	}
 

@@ -98,7 +98,7 @@ public class SzigetelesPdfService : ISzigetelesPdfService
     private void Tartalom(IContainer container, JegyzokonyvAdatok adatok, List<SzigetelesSor> sziSorok,
         string munkaszam, DateTime keltDatum, string jogosultsagIgazolas)
     {
-        container.Border(1).BorderColor(Colors.Black).Column(col =>
+        container.AlignTop().Border(1).BorderColor(Colors.Black).Column(col =>
         {
             // === CÍM BLOKK ===
             col.Item().BorderBottom(1).BorderColor(Colors.Black).Padding(4).Column(c =>
@@ -169,7 +169,7 @@ public class SzigetelesPdfService : ISzigetelesPdfService
             });
 
             // === SZIGETELÉSI MÉRÉSI TÁBLÁZAT ===
-            col.Item().Padding(3).Text("Mért érték: Ω; alatta korrigált érték: MΩ·km (a megjelenítés kerekített). A minősítés a nem kerekített érték alapján történik.").FontSize(7);
+            col.Item().Padding(3).Text("Mért érték: MΩ; alatta korrigált érték: MΩ·km (a megjelenítés kerekített). A minősítés a nem kerekített érték alapján történik.").FontSize(7);
             col.Item().Element(c => SziTablazat(c, sziSorok));
             foreach (var sor in sziSorok)
             {

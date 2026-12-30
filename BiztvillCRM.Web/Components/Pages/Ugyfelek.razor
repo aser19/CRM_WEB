@@ -412,6 +412,7 @@
     // === Adószám változás figyelés ===
     private string? _eredetiAdoszam;
     private bool _adoszamValtozottFigyelmezetes = false;
+    private string? _navTelephelyCim;
 
     // === Token kezelés ===
     private bool _tokenDialogNyitva = false;
@@ -559,6 +560,7 @@
         _validacioMutatasa = false;
         _eredetiAdoszam = null;
         _adoszamValtozottFigyelmezetes = false;
+        _navTelephelyCim = null;
         _dialogNyitva = true;
     }
 
@@ -573,6 +575,7 @@
         _validacioMutatasa = false;
         _eredetiAdoszam = ugyfel.Adoszam;
         _adoszamValtozottFigyelmezetes = false;
+        _navTelephelyCim = null;
         _dialogNyitva = true;
     }
 
@@ -641,7 +644,11 @@
             DialogBezarasa();
             await BetoltesAsync();
 
-            if (ujUgyfel)
+            if (!string.IsNullOrWhiteSpace(_navTelephelyCim))
+            {
+                await NavTelephelyKerdesAsync(mentettUgyfel, _navTelephelyCim);
+            }
+            else if (ujUgyfel)
             {
                 await TelephelyKerdesAsync(mentettUgyfel);
             }
@@ -670,7 +677,7 @@
             // Automatikus telephely létrehozás az ügyfél adataival
             var telephely = new Telephely
             {
-                Nev = ugyfel.Nev + " - Székhely",
+                Nev = "Székhely - " + ugyfel.Nev,
                 Cim = ugyfel.Cim,
                 Telefon = ugyfel.Telefon,
                 Email = ugyfel.Email,
@@ -874,7 +881,7 @@
         NavManager.NavigateTo(url, forceLoad: true);
     }
 
-    private void NavAdatokBetoltese(NavAdoszamEredmeny adat)
+    private async Task NavAdatokBetoltese(NavAdoszamEredmeny adat)
     {
         if (_szerkesztesAlatt is null) return;
 
@@ -882,12 +889,52 @@
             _szerkesztesAlatt.Nev = adat.CegNev;
 
         if (!string.IsNullOrWhiteSpace(adat.FormattaltCim))
+        {
             _szerkesztesAlatt.Cim = adat.FormattaltCim;
+            _navTelephelyCim = adat.FormattaltCim;
+        }
 
-        // NAV adatok frissítése után a figyelmeztetés eltűnik
+        if (!string.IsNullOrWhiteSpace(adat.Adoszam))
+            _szerkesztesAlatt.Adoszam = adat.Adoszam;
+
         _adoszamValtozottFigyelmezetes = false;
 
         StateHasChanged();
+    }
+
+    private async Task NavTelephelyKerdesAsync(Ugyfel ugyfel, string cim)
+    {
+        var result = await DialogService.ShowMessageBox(
+            "Telephely rögzítése",
+            "Hozzon létre telephelyet a NAV lekérdezés címeivel?",
+            yesText: "Igen",
+            cancelText: "Nem");
+
+        if (result == true)
+            await AutomatikusTelephelyLetrehozasaAsync(ugyfel, cim);
+    }
+
+    private async Task AutomatikusTelephelyLetrehozasaAsync(Ugyfel ugyfel, string cim)
+    {
+        var meglevoTelephelyek = await TelephelyService.GetAllAsync();
+        var megegyezik = meglevoTelephelyek.Any(t => t.UgyfelId == ugyfel.Id &&
+            string.Equals(t.Cim?.Trim(), cim.Trim(), StringComparison.OrdinalIgnoreCase));
+
+        if (megegyezik)
+            return;
+
+        await TelephelyService.CreateAsync(new Telephely
+        {
+            Nev = "Székhely - " + ugyfel.Nev,
+            Cim = cim,
+            Telefon = ugyfel.Telefon,
+            Email = ugyfel.Email,
+            UgyfelId = ugyfel.Id,
+            Aktiv = true
+        });
+
+        Snackbar.Add("A NAV cím alapján telephely automatikusan létrehozva!", Severity.Success);
+        await BetoltesAsync();
     }
 
     private void AdoszamValtozasEsemeny(string ujErtek)

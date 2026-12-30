@@ -1,5 +1,6 @@
 using System.Security.Claims;
 using BiztvillCRM.Data;
+using BiztvillCRM.Services;
 using BiztvillCRM.Shared.Enums;
 using BiztvillCRM.Shared.Models;
 using BiztvillCRM.Web.Services;
@@ -8,6 +9,7 @@ using Microsoft.AspNetCore.Identity;
 using Microsoft.Data.SqlClient;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Logging.Abstractions;
 
 namespace BiztvillCRM.Web.Tests;
 
@@ -72,7 +74,19 @@ public sealed class MeresVerzioWebJogosultsagTests
             Assert.AreEqual(0, (await service.ListaAsync(4)).Count);
             await Execute(db.ConnectionString, "INSERT dbo.FelhasznaloCegek VALUES (N'user',2)");
             Assert.AreEqual(1, (await service.ListaAsync(4)).Count);
+            var deletion = new MeresMasolatTorlesWebService(auth, provider.GetRequiredService<IServiceScopeFactory>(), new Factory(options), NullLogger<MeresService>.Instance);
+            Assert.IsFalse(await deletion.IsAdminAsync());
+            await Assert.ThrowsExactlyAsync<UnauthorizedAccessException>(() => deletion.TorlesAsync(4));
+            await Execute(db.ConnectionString, "INSERT dbo.AspNetRoles (Id,Name,NormalizedName) VALUES (N'admin',N'Admin',N'ADMIN'); INSERT dbo.AspNetUserRoles VALUES (N'user',N'admin')");
+            Assert.IsTrue(await deletion.IsAdminAsync());
+            await Execute(db.ConnectionString, "INSERT dbo.AspNetUserRoles VALUES (N'user',N'ai')");
+            Assert.IsFalse(await deletion.IsAdminAsync());
+            await Assert.ThrowsExactlyAsync<UnauthorizedAccessException>(() => deletion.TorlesAsync(4));
+            await Execute(db.ConnectionString, "DELETE dbo.AspNetUserRoles WHERE RoleId IN (N'ai',N'admin')");
+            await Assert.ThrowsExactlyAsync<UnauthorizedAccessException>(() => deletion.TorlesAsync(4));
             auth.Principal = new ClaimsPrincipal(new ClaimsIdentity());
+            Assert.IsFalse(await deletion.IsAdminAsync());
+            await Assert.ThrowsExactlyAsync<UnauthorizedAccessException>(() => deletion.TorlesAsync(4));
             await Assert.ThrowsExactlyAsync<UnauthorizedAccessException>(() => service.ListaAsync(4));
         }
         finally

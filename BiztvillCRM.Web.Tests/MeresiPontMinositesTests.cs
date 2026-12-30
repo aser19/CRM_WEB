@@ -64,6 +64,31 @@ public sealed class MeresiPontMinositesTests
     }
 
     [TestMethod]
+    public void HordozhatoJavaslatValidalasEsSzerkesztoAdatok()
+    {
+        const string json = "{\"ugyfelId\":1,\"telephelyId\":2,\"meresTipusId\":3,\"datum\":\"2026-12-18\",\"hordozhatoEszkozok\":[{\"megnevezes\":\"Fúró\",\"helyiseg\":\"Műhely\",\"azonosito\":\"123\",\"vedelmiOsztaly\":\"II\",\"megtekint\":\"NMF\",\"szigell\":\"2,5\"},{\"megnevezes\":\"Lámpa\"}]}";
+        var adat = (AiJavaslatService.MeresAdatok)AiJavaslatService.Olvas("meres", json);
+        var jk = AiJavaslatService.HordozhatoAdatokOsszeallitasa(adat);
+        var vissza = JsonSerializer.Deserialize<JegyzokonyvAdatok>(JsonSerializer.Serialize(jk))!;
+        Assert.AreEqual(2, vissza.Eszkozok.Count);
+        Assert.AreEqual("Műhely", vissza.Eszkozok[0].HelyisegNev);
+        Assert.AreEqual("123", vissza.Eszkozok[0].Azonosito);
+        Assert.AreEqual("NMF", vissza.Eszkozok[0].Megtekint);
+        Assert.AreEqual("2,5", vissza.Eszkozok[0].Szigell);
+        Assert.AreEqual(2, vissza.Eszkozok[1].Sorsz);
+        Assert.AreEqual("", vissza.Eszkozok[1].Megtekint);
+        Assert.AreEqual("", vissza.Eszkozok[1].VedelmiOsztaly);
+        Assert.ThrowsExactly<ValidationException>(() => AiJavaslatService.Olvas("meres", json.Replace("\"II\"", "\"IV\"")));
+        Assert.ThrowsExactly<ValidationException>(() => AiJavaslatService.Olvas("meres", json.Replace("\"NMF\"", "\"igen\"")));
+        Assert.ThrowsExactly<ValidationException>(() => AiJavaslatService.Olvas("meres", json.Replace("{\"megnevezes\":\"Lámpa\"}", "null")));
+        Assert.ThrowsExactly<ValidationException>(() => AiJavaslatService.Olvas("meres", json.Replace("\"Fúró\"", "\" \"")));
+        Assert.ThrowsExactly<ValidationException>(() => AiJavaslatService.Olvas("meres", json.Replace("\"hordozhatoEszkozok\":", "\"eredmeny\":\"MEGFELELT\",\"hordozhatoEszkozok\":")));
+        Assert.ThrowsExactly<ValidationException>(() => AiJavaslatService.Olvas("meres", json.Replace("\"szigell\":", "\"ismeretlen\":1,\"szigell\":")));
+        adat.HordozhatoEszkozok = Enumerable.Range(0, 301).Select(_ => new AiJavaslatService.HordozhatoEszkozAdat { Megnevezes = "X" }).ToList();
+        Assert.ThrowsExactly<ValidationException>(() => AiJavaslatService.Olvas("meres", JsonSerializer.Serialize(adat)));
+    }
+
+    [TestMethod]
     public void VbfJavaslatValidaljaEsBetoltiAKezzelRogzitettMezoket()
     {
         const string helyes = "{\"ugyfelId\":1,\"telephelyId\":2,\"meresTipusId\":3,\"datum\":\"2026-12-18\",\"eredmeny\":\"Megfelelt\",\"kovetkezoDatum\":\"2029-12-18\",\"vbfAdatok\":{\"vizsgalatTargya\":\"Főelosztó\",\"megrendelo\":\"Megrendelő\",\"felulvizsgaloNev\":\"Vizsgáló\",\"muszerek\":[{\"tipus\":\"Műszer\",\"gyariSzam\":\"123\",\"kalibralas\":\"2026-11\"}],\"kovetkezoFelulvizsgalatDatum\":\"2029-12-18\",\"ellenorzesek\":{\"Ellen5_Me_A\":\"MF\",\"Ellen7_Megjegyzes\":\"Ellenőrzött\"}}}";

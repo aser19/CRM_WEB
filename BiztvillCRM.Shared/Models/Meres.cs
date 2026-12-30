@@ -39,6 +39,9 @@ public class Meres
     /// </summary>
     public string? VillamNemNormaAdatokJson { get; set; }
 
+    /// <summary>A norma szerinti villámvédelmi felülvizsgálat önálló mérésként rögzített adatai.</summary>
+    public string? VillamNormaAdatokJson { get; set; }
+
     /// <summary>
     /// Aktív-e a mérés. Inaktív mérések nem jelennek meg az alapértelmezett listában,
     /// de megmaradnak a History-ban.

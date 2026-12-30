@@ -26,6 +26,7 @@ builder.Services.AddControllers();
 builder.Services.AddScoped<AiJavaslatService>();
 builder.Services.AddScoped<MeresiPontMinositesService>();
 builder.Services.AddScoped<MeresVerzioWebService>();
+builder.Services.AddScoped<MeresMasolatTorlesWebService>();
 builder.Services.AddScoped<MeresVerzioTarolo>();
 builder.Services.AddScoped<MeresPillanatkepOsszeallito>();
 builder.Services.AddScoped<MeresVerzioRogzito>();
@@ -163,6 +164,7 @@ builder.Services.AddScoped<IHordozhatoPdfService>(sp =>
 });
 builder.Services.AddScoped<IVbfPdfService, VbfPdfService>();
 builder.Services.AddScoped<IVillamNemNormaPdfService, VillamNemNormaPdfService>();
+builder.Services.AddScoped<IVillamNormaPdfService, VillamNormaPdfService>();
 builder.Services.AddScoped<IEgyMeresPdfService, EgyMeresPdfService>();
 builder.Services.AddScoped<IAvkPdfService, AvkPdfService>();
 builder.Services.AddScoped<ISzigetelesPdfService, SzigetelesPdfService>(); // <-- SZI TÍPUS

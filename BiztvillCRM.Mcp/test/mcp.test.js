@@ -38,7 +38,13 @@ test("stdio MCP exposes numeric draft tools and forwards proposals to the CRM", 
   const draft = await client.callTool({ name: "crm_javaslat_meres", arguments: adatok });
   assert.notEqual(draft.isError, true);
   assert.match(draft.content[0].text, /Fuggoben/);
-  assert.equal(requests.length, 2);
+  const hordozhato = { ugyfelId: 1, telephelyId: 2, meresTipusId: 4, datum: "2026-12-18", hordozhatoEszkozok: [{ megnevezes: "Fúró", vedelmiOsztaly: "II", szigell: "2,5" }] };
+  const hordozhatoDraft = await client.callTool({ name: "crm_javaslat_meres", arguments: hordozhato });
+  assert.notEqual(hordozhatoDraft.isError, true);
+  assert.deepEqual(JSON.parse(requests[2].body), { tipus: "meres", adatok: hordozhato });
+  const invalid = await client.callTool({ name: "crm_javaslat_meres", arguments: { ...hordozhato, hordozhatoEszkozok: [{ megnevezes: "Fúró", vedelmiOsztaly: "IV" }] } });
+  assert.equal(invalid.isError, true);
+  assert.equal(requests.length, 3);
   assert.equal(requests[0].url, "/api/ai/katalogus?kereses=Teszt&lap=1");
   assert.equal(requests[0].auth, `Basic ${Buffer.from("test.ai:test-password").toString("base64")}`);
   assert.equal(requests[1].method, "POST");

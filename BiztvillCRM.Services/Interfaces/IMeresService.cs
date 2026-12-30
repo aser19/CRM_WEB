@@ -18,9 +18,12 @@ public interface IMeresService
     Task<Meres> CreateAsync(Meres meres);
     Task<Meres> UpdateAsync(Meres meres);
     Task DeleteAsync(int id);
+    Task MasolatVeglegesTorleseAsync(int id);
+    Task MellekletekHelyszinenekJavitasaAsync(int meresId, string vartHelyszin);
 
     Task<JegyzokonyvAdatok?> BetoltJegyzokonyvAdatokAsync(int meresId);
     Task MentesJegyzokonyvAdatokkalAsync(int meresId, JegyzokonyvAdatok adatok, int? ugyfelId = null, int? telephelyId = null);
+    Task MentesVillamNormaAdatokkalAsync(int meresId, string adatokJson, bool kesz, bool megfelel, DateTime? kovetkezoDatum, DateTime? vizsgalatIdopontja = null, int? kibocsatoCegId = null, int? ugyfelId = null, int? telephelyId = null);
     Task MentesJegyzokonyvAdatokkalEsStatuszAsync(int meresId, JegyzokonyvAdatok adatok, MeresStatusz statusz, string? eredmeny, int? ugyfelId = null, int? telephelyId = null);
     Task EllenorzottAiMeresMenteseAsync(int meresId, JegyzokonyvAdatok adatok, MeresStatusz statusz, string? eredmeny);
     Task StatuszFrissitesAsync(int meresId, MeresStatusz statusz, string? eredmeny);

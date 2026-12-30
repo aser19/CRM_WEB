@@ -21,6 +21,14 @@ test("rejects computed, oversized and invalid point fields", () => {
   assert.throws(() => buildDraftPayload("meres", { ...adat, avkSorok: [{ helye: "x", eredmeny: "MF" }] }));
 });
 
+test("validates portable equipment fields and row limit", () => {
+  const draft = { ugyfelId: 1, telephelyId: 2, meresTipusId: 3, datum: "2026-12-18", hordozhatoEszkozok: [{ megnevezes: "Fúró", szigell: "2,5" }] };
+  assert.deepEqual(buildDraftPayload("meres", draft), draft);
+  assert.throws(() => buildDraftPayload("meres", { ...draft, hordozhatoEszkozok: Array(301).fill(draft.hordozhatoEszkozok[0]) }));
+  assert.throws(() => buildDraftPayload("meres", { ...draft, hordozhatoEszkozok: [{ megnevezes: "Fúró", megtekint: "igen" }] }));
+  assert.throws(() => buildDraftPayload("meres", { ...draft, hordozhatoEszkozok: [{ megnevezes: "Fúró", minosites: "MF" }] }));
+});
+
 test("uses the protected reference endpoints", async () => {
   const urls = [];
   const fetchImpl = async (url) => { urls.push(url); return new Response("[]", { status: 200 }); };

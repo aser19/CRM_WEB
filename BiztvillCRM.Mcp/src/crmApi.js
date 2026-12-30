@@ -115,7 +115,7 @@ function buildDraftPayload(tipus, adatok) {
   const allowedFields = {
     ugyfel: ["nev", "adoszam", "cim", "email", "telefon"],
     telephely: ["ugyfelId", "nev", "cim", "kapcsolattarto", "telefon", "email"],
-    meres: ["ugyfelId", "telephelyId", "meresTipusId", "datum", "megjegyzes", "eredmeny", "kovetkezoDatum", "vbfAdatok", "rendszerTipus", "meresiPontok", "avkSorok", "hibak"],
+    meres: ["ugyfelId", "telephelyId", "meresTipusId", "datum", "megjegyzes", "eredmeny", "kovetkezoDatum", "vbfAdatok", "rendszerTipus", "meresiPontok", "avkSorok", "hordozhatoEszkozok", "hibak"],
     hitelesites: ["ugyfelId", "telephelyId", "eszkozTipusId", "datum", "darabszam", "eszkozAzonosito", "megjegyzes"]
   };
   if (!Object.hasOwn(allowedFields, tipus)) throw new Error('Érvénytelen tipus. Elfogadott értékek: "ugyfel", "telephely", "meres", "hitelesites".');

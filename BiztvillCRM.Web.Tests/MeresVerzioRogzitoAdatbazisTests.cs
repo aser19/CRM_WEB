@@ -35,8 +35,8 @@ public sealed class MeresVerzioRogzitoAdatbazisTests
                     Email nvarchar(200) NULL, Telefon nvarchar(50) NULL, Aktiv bit NOT NULL,
                     CegId int NOT NULL, UgyfelCsoportId int NULL
                 );
-                CREATE TABLE dbo.Telephelyek (Id int NOT NULL PRIMARY KEY, UgyfelId int NOT NULL);
-                INSERT dbo.Telephelyek VALUES (5,3),(6,3),(8,999);
+                CREATE TABLE dbo.Telephelyek (Id int NOT NULL PRIMARY KEY, UgyfelId int NOT NULL, Nev nvarchar(200) NOT NULL, Cim nvarchar(500) NOT NULL);
+                INSERT dbo.Telephelyek VALUES (5,3,N'Régi',N'Régi cím'),(6,3,N'Új',N'Új cím'),(8,999,N'Idegen',N'Idegen cím');
                 CREATE TABLE dbo.Meresek (
                     Id int PRIMARY KEY, Letrehozva datetime2 NOT NULL, Modositva datetime2 NULL,
                     UgyfelId int NOT NULL, TelephelyId int NOT NULL, HelyisegId int NULL,
@@ -137,7 +137,7 @@ public sealed class MeresVerzioRogzitoAdatbazisTests
                 await tx.RollbackAsync();
             }
             await Execute(database.ConnectionString, "DELETE dbo.MellekletJegyzokonyvek WHERE Id=11; UPDATE dbo.Meresek SET MeresStatusz=2 WHERE Id=4");
-            var service = new MeresService(new Factory(options), new Tenant("user", [1]), null!, recorder);
+            var service = new MeresService(new Factory(options), new Tenant("user", [1]), null!, recorder, NullLogger<MeresService>.Instance);
             await Assert.ThrowsExactlyAsync<InvalidOperationException>(() => service.DeleteAsync(4));
             await service.StatuszFrissitesAsync(4, BiztvillCRM.Shared.Enums.MeresStatusz.Folyamatban, "frissített");
             await Assert.ThrowsExactlyAsync<InvalidOperationException>(() => service.DeleteAsync(4));
@@ -214,7 +214,9 @@ public sealed class MeresVerzioRogzitoAdatbazisTests
                 Assert.AreEqual(3, moved.Count);
                 Assert.IsTrue(moved.All(m => m.TelephelyId == 6 && m.HelyisegId == null));
                 Assert.AreEqual(5, (await verify.Meresek.SingleAsync(m => m.Id == 13)).TelephelyId);
-                Assert.AreEqual("{\"szi\":1}", moved.Single(m => m.Id == 12).JegyzokonyvAdatokJson);
+                var sziJson = JsonDocument.Parse(moved.Single(m => m.Id == 12).JegyzokonyvAdatokJson!);
+                Assert.AreEqual(1, sziJson.RootElement.GetProperty("szi").GetInt32());
+                Assert.AreEqual("Új - Új cím", sziJson.RootElement.GetProperty("VizsgalatHelye").GetString());
             }
             await service.MentesJegyzokonyvAdatokkalEsStatuszAsync(4, new BiztvillCRM.Shared.Models.JegyzokonyvAdatok(),
                 BiztvillCRM.Shared.Enums.MeresStatusz.Folyamatban, "MEGFELELT", 3, 5);
@@ -245,6 +247,113 @@ public sealed class MeresVerzioRogzitoAdatbazisTests
                 Assert.AreEqual(5, (await verify.Meresek.SingleAsync(m => m.Id == 13)).TelephelyId);
                 Assert.AreEqual(7, await verify.MeresVerziok.CountAsync());
             }
+
+            var deleteMigration = await File.ReadAllTextAsync(MigrationPath("MeresMasolatTorles_Migration.sql"));
+            await Execute(database.ConnectionString, deleteMigration);
+            await Execute(database.ConnectionString, deleteMigration);
+            await Assert.ThrowsExactlyAsync<SqlException>(() => Execute(database.ConnectionString, "DELETE dbo.MeresVerziok WHERE MeresId=4"));
+            await Assert.ThrowsExactlyAsync<UnauthorizedAccessException>(() => service.MasolatVeglegesTorleseAsync(4));
+            var adminService = new MeresService(new Factory(options), new Tenant("admin", [1], true), null!, recorder, NullLogger<MeresService>.Instance);
+            await Assert.ThrowsExactlyAsync<InvalidOperationException>(() => adminService.MasolatVeglegesTorleseAsync(13));
+            await Execute(database.ConnectionString, "UPDATE dbo.Meresek SET Megjegyzes=N'- COPY  ' WHERE Id=4");
+            await Assert.ThrowsExactlyAsync<InvalidOperationException>(() => adminService.MasolatVeglegesTorleseAsync(4));
+            await Execute(database.ConnectionString, "DELETE dbo.MellekletJegyzokonyvek WHERE Id=15; CREATE TABLE dbo.TorlesAkadaly (MeresId int NOT NULL REFERENCES dbo.Meresek(Id)); INSERT dbo.TorlesAkadaly VALUES (4);");
+            await Assert.ThrowsExactlyAsync<DbUpdateException>(() => adminService.MasolatVeglegesTorleseAsync(4));
+            await using (var verify = new CrmDbContext(options))
+            {
+                Assert.AreEqual(7, await verify.MeresVerziok.CountAsync());
+                Assert.AreEqual(2, await verify.MellekletJegyzokonyvek.CountAsync(m => m.MeresId == 4));
+                Assert.AreEqual(3, await verify.Meresek.CountAsync(m => m.Id == 4 || m.Id == 7 || m.Id == 12));
+            }
+            await Execute(database.ConnectionString, "DROP TABLE dbo.TorlesAkadaly");
+            await adminService.MasolatVeglegesTorleseAsync(4);
+            await using (var verify = new CrmDbContext(options))
+            {
+                Assert.AreEqual(0, await verify.MeresVerziok.CountAsync(v => v.MeresId == 4));
+                Assert.AreEqual(0, await verify.MellekletJegyzokonyvek.CountAsync(m => m.MeresId == 4));
+                Assert.AreEqual(0, await verify.Meresek.CountAsync(m => m.Id == 4 || m.Id == 7 || m.Id == 12));
+                Assert.AreEqual(1, await verify.Meresek.CountAsync(m => m.Id == 13));
+            }
+
+            await Execute(database.ConnectionString, """
+                INSERT dbo.Meresek (Id,Letrehozva,UgyfelId,TelephelyId,MeresTipusId,Datum,MeresStatusz,Aktiv,JegyzokonyvAdatokJson)
+                  VALUES (20,SYSUTCDATETIME(),3,6,6,SYSUTCDATETIME(),2,1,N'{"VizsgalatHelye":"Új cím","Munkaszam":"J-2"}'),
+                         (21,SYSUTCDATETIME(),3,6,8,SYSUTCDATETIME(),1,1,N'{"VizsgalatHelye":"Régi cím","SziSorok":[{"PeN":"1980"}]}'),
+                         (25,SYSUTCDATETIME(),3,6,8,SYSUTCDATETIME(),1,1,N'{"VizsgalatHelye":"Régi cím","AvkSorok":[{"Sorsz":1}]}');
+                INSERT dbo.MellekletJegyzokonyvek VALUES
+                  (22,SYSUTCDATETIME(),NULL,20,N'HVM',N'J-2/HVM',N'Kesz',N'{"MeresHelye":"Régi cím","MeresiPontok":[1]}',NULL),
+                  (23,SYSUTCDATETIME(),NULL,20,N'SZI',N'J-2/SZI',N'Kesz',N'{"VizsgalatHelye":"Régi cím","SziSorok":[{"PeN":"1980"}]}',21),
+                  (24,SYSUTCDATETIME(),NULL,20,N'AVK',N'J-2/AVK',N'Kesz',N'{"VizsgalatHelye":"Régi cím"}',25),
+                  (26,SYSUTCDATETIME(),NULL,20,N'EGYEB',N'J-2/EGYEB',N'Kesz',N'{"Helyszin":"Egyedi"}',NULL);
+                """);
+            var unauthorized = new MeresService(new Factory(options), new Tenant("other", [2]), null!, recorder, NullLogger<MeresService>.Instance);
+            await Assert.ThrowsExactlyAsync<UnauthorizedAccessException>(() => unauthorized.MellekletekHelyszinenekJavitasaAsync(20, "Új cím"));
+            await Assert.ThrowsExactlyAsync<InvalidOperationException>(() => service.MellekletekHelyszinenekJavitasaAsync(20, "Elavult cím"));
+            await Execute(database.ConnectionString, "UPDATE dbo.MellekletJegyzokonyvek SET AdatokJson=N'{hibás' WHERE Id=23");
+            await Assert.ThrowsExactlyAsync<InvalidOperationException>(() => service.MellekletekHelyszinenekJavitasaAsync(20, "Új cím"));
+            await using (var verify = new CrmDbContext(options))
+            {
+                Assert.AreEqual(0, await verify.MeresVerziok.CountAsync(v => v.MeresId == 20));
+                using var hvm = JsonDocument.Parse((await verify.MellekletJegyzokonyvek.SingleAsync(m => m.Id == 22)).AdatokJson!);
+                Assert.AreEqual("Régi cím", hvm.RootElement.GetProperty("MeresHelye").GetString());
+            }
+            await Execute(database.ConnectionString, "UPDATE dbo.MellekletJegyzokonyvek SET AdatokJson=N'{\"VizsgalatHelye\":\"Régi cím\",\"SziSorok\":[{\"PeN\":\"1980\"}]}' WHERE Id=23");
+            await service.MellekletekHelyszinenekJavitasaAsync(20, "Új cím");
+            await using (var verify = new CrmDbContext(options))
+            {
+                var version = await verify.MeresVerziok.SingleAsync(v => v.MeresId == 20);
+                var snapshot = JsonSerializer.Deserialize<MeresPillanatkep>(version.PillanatkepJson)!;
+                using var oldHvm = JsonDocument.Parse(snapshot.Mellekletek.Single(m => m.Id == 22).AdatokJson!);
+                Assert.AreEqual("Régi cím", oldHvm.RootElement.GetProperty("MeresHelye").GetString());
+                using var hvm = JsonDocument.Parse((await verify.MellekletJegyzokonyvek.SingleAsync(m => m.Id == 22)).AdatokJson!);
+                using var szi = JsonDocument.Parse((await verify.MellekletJegyzokonyvek.SingleAsync(m => m.Id == 23)).AdatokJson!);
+                using var child = JsonDocument.Parse((await verify.Meresek.SingleAsync(m => m.Id == 21)).JegyzokonyvAdatokJson!);
+                Assert.AreEqual("Új cím", hvm.RootElement.GetProperty("MeresHelye").GetString());
+                Assert.AreEqual(1, hvm.RootElement.GetProperty("MeresiPontok")[0].GetInt32());
+                Assert.AreEqual("Új cím", szi.RootElement.GetProperty("VizsgalatHelye").GetString());
+                Assert.AreEqual("1980", szi.RootElement.GetProperty("SziSorok")[0].GetProperty("PeN").GetString());
+                Assert.AreEqual("Új cím", child.RootElement.GetProperty("VizsgalatHelye").GetString());
+                using var avk = JsonDocument.Parse((await verify.Meresek.SingleAsync(m => m.Id == 25)).JegyzokonyvAdatokJson!);
+                Assert.AreEqual("Új cím", avk.RootElement.GetProperty("VizsgalatHelye").GetString());
+                Assert.AreEqual(1, avk.RootElement.GetProperty("AvkSorok")[0].GetProperty("Sorsz").GetInt32());
+                Assert.AreEqual("{\"Helyszin\":\"Egyedi\"}", (await verify.MellekletJegyzokonyvek.SingleAsync(m => m.Id == 26)).AdatokJson);
+            }
+            await Execute(database.ConnectionString, "UPDATE dbo.Meresek SET MeresStatusz=1 WHERE Id=20");
+            await service.MentesJegyzokonyvAdatokkalEsStatuszAsync(20, new BiztvillCRM.Shared.Models.JegyzokonyvAdatok { VizsgalatHelye = "Másik cím" },
+                BiztvillCRM.Shared.Enums.MeresStatusz.Folyamatban, null);
+            await using (var verify = new CrmDbContext(options))
+            {
+                using var hvm = JsonDocument.Parse((await verify.MellekletJegyzokonyvek.SingleAsync(m => m.Id == 22)).AdatokJson!);
+                using var szi = JsonDocument.Parse((await verify.MellekletJegyzokonyvek.SingleAsync(m => m.Id == 23)).AdatokJson!);
+                using var child = JsonDocument.Parse((await verify.Meresek.SingleAsync(m => m.Id == 21)).JegyzokonyvAdatokJson!);
+                Assert.AreEqual("Másik cím", hvm.RootElement.GetProperty("MeresHelye").GetString());
+                Assert.AreEqual("Másik cím", szi.RootElement.GetProperty("VizsgalatHelye").GetString());
+                Assert.AreEqual("Másik cím", child.RootElement.GetProperty("VizsgalatHelye").GetString());
+            }
+            await Execute(database.ConnectionString, "UPDATE dbo.MellekletJegyzokonyvek SET AdatokJson=N'{\"MeresHelye\":\"Egyedi cím\"}' WHERE Id=22");
+            await service.MentesJegyzokonyvAdatokkalAsync(20, new BiztvillCRM.Shared.Models.JegyzokonyvAdatok { VizsgalatHelye = "Másik cím" });
+            await using (var verify = new CrmDbContext(options))
+            {
+                using var hvm = JsonDocument.Parse((await verify.MellekletJegyzokonyvek.SingleAsync(m => m.Id == 22)).AdatokJson!);
+                Assert.AreEqual("Egyedi cím", hvm.RootElement.GetProperty("MeresHelye").GetString());
+            }
+            await service.MentesJegyzokonyvAdatokkalAsync(20, new BiztvillCRM.Shared.Models.JegyzokonyvAdatok { VizsgalatHelye = "Harmadik cím" });
+            BiztvillCRM.Shared.Models.Meres friss;
+            await using (var verify = new CrmDbContext(options))
+            {
+                using var szi = JsonDocument.Parse((await verify.MellekletJegyzokonyvek.SingleAsync(m => m.Id == 23)).AdatokJson!);
+                Assert.AreEqual("Harmadik cím", szi.RootElement.GetProperty("VizsgalatHelye").GetString());
+                friss = await verify.Meresek.AsNoTracking().SingleAsync(m => m.Id == 20);
+            }
+            friss.JegyzokonyvAdatokJson = "{\"VizsgalatHelye\":\"Negyedik cím\"}";
+            await service.UpdateAsync(friss);
+            await using (var verify = new CrmDbContext(options))
+            {
+                using var hvm = JsonDocument.Parse((await verify.MellekletJegyzokonyvek.SingleAsync(m => m.Id == 22)).AdatokJson!);
+                using var szi = JsonDocument.Parse((await verify.MellekletJegyzokonyvek.SingleAsync(m => m.Id == 23)).AdatokJson!);
+                Assert.AreEqual("Negyedik cím", hvm.RootElement.GetProperty("MeresHelye").GetString());
+                Assert.AreEqual("Negyedik cím", szi.RootElement.GetProperty("VizsgalatHelye").GetString());
+            }
         }
         finally
         {
@@ -258,12 +367,12 @@ public sealed class MeresVerzioRogzitoAdatbazisTests
         public CrmDbContext CreateDbContext() => new(options);
     }
 
-    private sealed class Tenant(string? userId, List<int> cegIds) : BiztvillCRM.Services.Interfaces.ITenantService
+    private sealed class Tenant(string? userId, List<int> cegIds, bool admin = false) : BiztvillCRM.Services.Interfaces.ITenantService
     {
         public int GetCurrentCegId() => cegIds.FirstOrDefault();
         public string? GetCurrentUserId() => userId;
         public string? GetCurrentUserName() => userId;
-        public bool IsInRole(BiztvillCRM.Shared.Enums.FelhasznaloSzerepkor role) => false;
+        public bool IsInRole(BiztvillCRM.Shared.Enums.FelhasznaloSzerepkor role) => admin && role == BiztvillCRM.Shared.Enums.FelhasznaloSzerepkor.Admin;
         public Task<List<int>> GetElerhhetoCegIdsAsync() => Task.FromResult(cegIds);
     }
 
@@ -274,13 +383,13 @@ public sealed class MeresVerzioRogzitoAdatbazisTests
         await using var command = new SqlCommand(sql, c);
         await command.ExecuteNonQueryAsync();
     }
-    private static string MigrationPath()
+    private static string MigrationPath(string fileName = "MeresVerzio_Migration.sql")
     {
         for (var dir = new DirectoryInfo(AppContext.BaseDirectory); dir is not null; dir = dir.Parent)
         {
-            var path = Path.Combine(dir.FullName, "BiztvillCRM.Data", "MeresVerzio_Migration.sql");
+            var path = Path.Combine(dir.FullName, "BiztvillCRM.Data", fileName);
             if (File.Exists(path)) return path;
         }
-        throw new FileNotFoundException("A verziómigráció nem található.");
+        throw new FileNotFoundException("A migráció nem található.", fileName);
     }
 }

@@ -10,7 +10,7 @@ public sealed record MeresPillanatkepAdat(
     int? KibocsatoCegId, int MeresTipusId, DateTime Datum, DateTime? KovetkezoDatum,
     string? Eredmeny, MeresStatusz MeresStatusz, string? Megjegyzes, string? JegyzokonyvAdatokJson,
     string? VillamNemNormaAdatokJson, bool Aktiv, string? KulsoJegyzokonyvPaths,
-    IReadOnlyList<MeresPillanatkepTag> Tagek);
+    IReadOnlyList<MeresPillanatkepTag> Tagek, string? VillamNormaAdatokJson = null);
 
 public sealed record MeresPillanatkepTag(int Id, string Nev, string Szin);
 
@@ -67,7 +67,8 @@ public sealed class MeresPillanatkepOsszeallito(IFileStorageService fileStorage)
         m.Id, m.Letrehozva, m.Modositva, m.UgyfelId, m.TelephelyId, m.HelyisegId, m.KibocsatoCegId,
         m.MeresTipusId, m.Datum, m.KovetkezoDatum, m.Eredmeny, m.MeresStatusz, m.Megjegyzes,
         m.JegyzokonyvAdatokJson, m.VillamNemNormaAdatokJson, m.Aktiv, m.KulsoJegyzokonyvPaths,
-        m.Tagek.OrderBy(t => t.Id).Select(t => new MeresPillanatkepTag(t.Id, t.Nev, t.Szin)).ToArray());
+        m.Tagek.OrderBy(t => t.Id).Select(t => new MeresPillanatkepTag(t.Id, t.Nev, t.Szin)).ToArray(),
+        m.VillamNormaAdatokJson);
 
     private static IEnumerable<string> KulsoUtvonalak(string? json)
     {

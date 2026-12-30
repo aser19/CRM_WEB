@@ -81,7 +81,7 @@ server.registerTool("crm_javaslat_telephely", {
 
 server.registerTool("crm_javaslat_meres", {
   title: "CRM mérés-tervezet",
-  description: "Új, tervezett mérés javaslata. VBF típusoknál a vbfAdatok mezőben megadhatók a vizsgálat kézzel rögzítendő adatai; az eredmény és határidő nem vált ki emberi felülvizsgálatot. Mérési pontoknál az Ω-minősítés előzetes, a PE és ÁVK kézi ellenőrzést igényel.",
+  description: "Új, tervezett mérés javaslata. Hordozható munkaeszközöknél a hordozhatoEszkozok sorai adhatók meg; jóváhagyás után ellenőrizni kell őket. VBF típusoknál a vbfAdatok mezőben megadhatók a vizsgálat kézzel rögzítendő adatai; az eredmény és határidő nem vált ki emberi felülvizsgálatot. Mérési pontoknál az Ω-minősítés előzetes, a PE és ÁVK kézi ellenőrzést igényel.",
   inputSchema: meresSchema
 }, async (adatok) => draftHandler("meres", adatok));
 

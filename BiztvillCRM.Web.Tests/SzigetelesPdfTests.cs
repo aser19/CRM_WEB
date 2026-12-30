@@ -21,8 +21,8 @@ public sealed class SzigetelesPdfTests
             KabelFeszultseg = SzigetelesErtekeles.Kisfeszultseg,
             KabelKeresztmetszet = 25,
             KabelErekSzama = 5,
-            L1N = "500000000",
-            PeN = ">100000000"
+            L1N = "500",
+            PeN = ">100"
         }).ToList();
         sorok[0].KabelHomerseklet = null;
         var service = new SzigetelesPdfService(null!, new TesztTenant(), new TesztCeg(), null!, null!);
